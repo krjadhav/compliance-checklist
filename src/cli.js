@@ -56,7 +56,7 @@ node bin/pre-submit.mjs <project> --json
 node bin/pre-submit.mjs <project> --attest <id> --result pass --by agent --evidence "..."
 
 Exit 0 when the verdict is CLEAR. Exit 1 when it is BLOCKED. Exit 2 when no project was found or the command was misused.
-A clear checklist is not store approval. Agents follow skills/pre-submit/SKILL.md.`;
+A clear checklist is not store approval.`;
 }
 
 function emit(args, payload, text) {

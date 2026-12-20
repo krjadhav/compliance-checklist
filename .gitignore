@@ -2,4 +2,5 @@
 node_modules/
 .pre-submit/
 *.log
+dist/
 

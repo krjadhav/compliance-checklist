@@ -1,0 +1,43 @@
+# Google Play
+
+Do not publish a Gradle artifact, upload to the Play Console, or run eas submit while the verdict is BLOCKED.
+
+Read the release manifest, the Gradle build files, native libraries, and the Play Console Data safety form.
+
+The scanner JSON has the steps for each id. Handle each item with the status rules in this skill. Scan and Audience apply to this store too.
+
+## Release
+
+- `play.target.api` blocker, auto, overridable. The upload targets the required API level
+- `play.release.debuggable` blocker, auto. The release build is not debuggable
+- `play.abi.64bit` blocker, auto, overridable. Native code includes a 64-bit library
+- `play.billing.library` blocker, auto. Play Billing Library is a version Play still accepts
+- `play.backup.sensitive` warning, auto. Backup rules exclude secrets
+
+## Permissions
+
+- `play.permissions.restricted` blocker, auto, overridable. Restricted permissions have an allowed core use
+- `play.data.safety` blocker, human. The Data safety form matches runtime behavior
+- `play.privacy.policy` blocker, agent. The privacy policy URL loads and matches the app
+- `play.ads.id` blocker, agent. Advertising ID use is declared
+- `play.families` blocker, agent. Child-directed apps meet the families rules
+
+## Listing
+
+- `play.billing.digital` blocker, agent. Digital goods use Play Billing
+- `play.account.deletion` blocker, agent. Account creation includes deletion and a web deletion URL
+- `play.content.rating` blocker, human. A content rating is complete
+- `play.listing.accurate` blocker, agent. The store listing matches the app
+- `play.testing.closed` blocker, human. A new personal account has finished closed testing
+- `play.account.ready` blocker, human. The Play account can ship this app
+
+## Scan
+
+- `ship.scan.complete` blocker, auto. The scan read the project
+- `ship.secrets.clear` blocker, auto. The package has no live secrets
+
+## Audience
+
+- `ship.ai.safeguards` blocker, agent. Generative features have safeguards
+- `ship.children.duties` blocker, agent. Children's data has a deliberate path
+- `ship.eu.consumer` warning, human. EU distribution duties are answered

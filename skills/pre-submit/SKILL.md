@@ -1,38 +1,53 @@
 ---
 name: pre-submit
-description: Run the store submission checklist before uploading an iOS app, an Android app, a Chrome extension, or a Firefox add-on. Use when the user is about to submit, ship, publish, or upload to the App Store, Google Play, the Chrome Web Store, or Firefox Add-ons (AMO), or when they ask for a compliance check, a rejection review, or a pre-submit scan.
+description: "Checks an iOS app, an Android app, a Chrome extension, or a Firefox add-on before store upload. Use when the user is about to submit, ship, publish, or upload to the App Store, Google Play, the Chrome Web Store, or Firefox Add-ons, or asks for a compliance check or pre-submit scan."
 ---
 
 # Pre-submit
 
-You run this. Do not hand the user the checklist to fill in. Ask the user only when a report item says `kind` is `human`.
+Check the project before any store upload. Ask the user only when an item's `kind` is `human`.
 
-Run it before any store upload, including `eas submit`, `fastlane`, `xcrun altool`, `xcrun notarytool`, a Gradle publish, a Play Console upload, and a Chrome Web Store publish call. Do not run those commands while this skill's verdict is `BLOCKED`.
+Read the one platform file that matches the store, then run the loop below.
 
-The checks live in the scanner. Read them from its JSON. Do not reconstruct the list from memory.
+- Chrome Web Store: [chrome-web-store.md](chrome-web-store.md), `--store chrome`
+- Firefox Add-ons: [firefox-add-ons.md](firefox-add-ons.md), `--store firefox`
+- App Store: [app-store.md](app-store.md), `--store apple`
+- Google Play: [google-play.md](google-play.md), `--store google`
+
+Finish one platform before you start the next. Omit `--store` when the folder contains more than one kind of project and you want every detected store.
+
+A manifest with `browser_specific_settings.gecko` is detected as Firefox. Pass `--store chrome` when that package is the one you will upload to the Chrome Web Store.
+
+Copy this list and keep it until the scan exits 0:
+
+```
+Submission:
+- [ ] Run the scan
+- [ ] Fix every failure the scanner will not let you attest
+- [ ] Attest the agent items
+- [ ] Ask the user the human items
+- [ ] Scan again
+- [ ] Show the warnings, then upload only if the user still wants to
+```
+
+Run this from the repository root. Node 20 or newer is required.
 
 ```bash
 node bin/pre-submit.mjs <project> --json
 ```
 
-`<project>` is the folder that holds the Xcode project, the Android app, or the extension. Run the command from this repository.
+`<project>` is the folder that holds the Xcode project, the Android app, or the extension.
 
-## Exit codes
+- Exit 0 and `"verdict": "CLEAR"` means this checklist is done. The store can still reject the submission. Show the warnings, then upload only if the user still wants to.
+- Exit 1 and `"verdict": "BLOCKED"` means do not upload.
+- Exit 2 means the command was misused, or that folder has no matching project. Pass the project path again.
 
-- `0` and `"verdict": "CLEAR"` means this checklist is done. The store can still reject the submission. Show the user the warnings, then upload only if they still want to.
-- `1` and `"verdict": "BLOCKED"` means do not upload.
-- `2` means the command was misused, or the folder has no Chrome or Firefox extension, iOS app, or Android app. Ask which store, then rerun with `--store chrome`, `--store firefox`, `--store apple`, or `--store google`. A manifest with `browser_specific_settings.gecko` is detected as Firefox; pass `--store chrome` explicitly for a cross-browser package you are uploading to Chrome.
+Skip items whose `status` is `pass`, `na`, or `skip`.
 
-## While the verdict is BLOCKED
-
-Use the `items` array. Skip items whose `status` is `pass`, `na`, or `skip`.
-
-1. `status` is `fail` and `overridable` is false. Edit the project. The `detail` names the file. Do not attest over it.
+1. `status` is `fail` and `overridable` is false. Edit the project. `detail` names the file.
 2. `status` is `fail` and `overridable` is true. Edit the project, or attest `pass` with evidence a reviewer could check.
 3. `status` is `open` and `kind` is `agent`. Do the steps in `do`, then attest. Use `na` only when `allow_na` is true.
-4. `status` is `open` and `kind` is `human`. Ask the user one question. Record their answer with `--by human`. Do not invent the answer.
-
-If the attest command rejects the evidence, add the words it asks for and run it again.
+4. `status` is `open` and `kind` is `human`. Ask the user. Record the answer with `--by human`.
 
 ```bash
 node bin/pre-submit.mjs <project> --attest <id> --result pass --by agent --evidence "..."
@@ -40,7 +55,9 @@ node bin/pre-submit.mjs <project> --attest <id> --result na --by agent --evidenc
 node bin/pre-submit.mjs <project> --attest <id> --result pass --by human --evidence "..."
 ```
 
-Do not put passwords, tokens, or private keys in the evidence. Name the place they live, such as the review notes in the store console.
+When the attest command rejects the evidence, follow the error and run it again.
+
+Do not write passwords, tokens, or private keys in the evidence. Name where they live, such as the review notes in the store console.
 
 Attestations are written to `<project>/.pre-submit/attestations.json`. Keep that directory out of the app's git history.
 

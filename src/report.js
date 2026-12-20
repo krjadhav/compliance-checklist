@@ -1,5 +1,5 @@
+import { groupedChecks } from "./groups.js";
 import { escapeHtml, renderDocument } from "./html.js";
-import { checks } from "./catalog.js";
 
 const STORE_LABEL = {
   chrome: "Chrome Web Store",
@@ -101,12 +101,15 @@ ${blocks || "<p>Nothing is open.</p>"}`;
 }
 
 export function renderCatalogPage(version) {
-  let body = `<p>An agent loads <code>skills/pre-submit/SKILL.md</code> and runs <code>node bin/pre-submit.mjs</code> before upload. The command enforces this list. A clear run means the skill is done. The store can still reject the submission.</p>`;
+  let body = `<p>Install one platform skill, or <code>pre-submit</code> for every store. The scanner enforces this list. A clear run means this checklist is done. The store can still reject the submission.</p>`;
   for (const store of ["chrome", "firefox", "apple", "google", "ship"]) {
     body += `<h2>${STORE_LABEL[store]}</h2>`;
-    for (const check of checks.filter((item) => item.store === store)) {
-      const code = check.review_code ? ` · ${escapeHtml(check.review_code)}` : "";
-      body += `<article><h3>${escapeHtml(check.title)}</h3><p class="id">${escapeHtml(check.id)}${code}</p><p>${escapeHtml(check.why)}</p></article>`;
+    for (const group of groupedChecks(store)) {
+      body += `<h3>${escapeHtml(group.name)}</h3>`;
+      for (const check of group.checks) {
+        const code = check.review_code ? ` · ${escapeHtml(check.review_code)}` : "";
+        body += `<article><h3>${escapeHtml(check.title)}</h3><p class="id">${escapeHtml(check.id)}${code}</p><p>${escapeHtml(check.why)}</p></article>`;
+      }
     }
   }
   return renderDocument("Submission checklist", version, body);

@@ -1,15 +1,17 @@
 {
   "name": "compliance-checklist",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Agent skill that runs a store submission checklist before an App Store, Google Play, Chrome Web Store, or Firefox Add-ons upload.",
   "type": "module",
   "bin": {
     "pre-submit": "./bin/pre-submit.mjs"
   },
   "scripts": {
-    "test": "node --test test/scan.test.js",
+    "test": "node --test test/scan.test.js test/skill.test.js",
     "check": "node bin/pre-submit.mjs",
-    "page": "node bin/pre-submit.mjs --write-page docs/index.html"
+    "page": "node bin/pre-submit.mjs --write-page docs/index.html",
+    "skills": "node bin/write-skills.mjs",
+    "pack": "node bin/pack-skills.mjs"
   },
   "engines": {
     "node": ">=20"
