@@ -1,0 +1,659 @@
+import path from "node:path";
+
+function parseJson(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+function lineOf(text, index) {
+  return text.slice(0, index).split("\n").length;
+}
+
+function debugPath(rel) {
+  return /(^|\/)(debug|androidTest|test|tests)(\/|$)/.test(rel);
+}
+
+function under(dir, rel) {
+  if (dir === "" || dir === ".") return true;
+  return rel === dir || rel.startsWith(`${dir}/`);
+}
+
+function textsUnder(ctx, dir, skipName) {
+  let blob = "";
+  const files = [];
+  for (const [rel, text] of ctx.texts) {
+    if (!under(dir, rel)) continue;
+    if (skipName && rel.endsWith(`/${skipName}`)) continue;
+    if (path.posix.basename(rel) === skipName && path.posix.dirname(rel) === (dir || ".")) continue;
+    blob += `\n${text}`;
+    files.push(rel);
+  }
+  return { blob, files };
+}
+
+function chromeManifests(ctx) {
+  const found = [];
+  for (const [rel, text] of ctx.texts) {
+    if (path.posix.basename(rel) !== "manifest.json") continue;
+    const json = parseJson(text);
+    if (!json || typeof json.manifest_version !== "number") continue;
+    found.push({
+      rel,
+      dir: path.posix.dirname(rel) === "." ? "" : path.posix.dirname(rel),
+      json,
+    });
+  }
+  found.sort((a, b) => a.rel.split("/").length - b.rel.split("/").length || a.rel.localeCompare(b.rel));
+  return found;
+}
+
+function addPath(paths, value) {
+  if (typeof value !== "string") return;
+  if (value.includes("*") || /^(https?:)?\/\//.test(value) || value.startsWith("data:")) return;
+  paths.push(value.split("?")[0]);
+}
+
+function manifestPaths(json) {
+  const paths = [];
+  const bg = json.background || {};
+  addPath(paths, bg.service_worker);
+  for (const script of bg.scripts || []) addPath(paths, script);
+  for (const page of json.chrome_url_overrides ? Object.values(json.chrome_url_overrides) : []) {
+    addPath(paths, page);
+  }
+  addPath(paths, json.devtools_page);
+  addPath(paths, json.options_ui?.page);
+  addPath(paths, json.options_page);
+  addPath(paths, json.side_panel?.default_path);
+  addPath(paths, json.action?.default_popup);
+  addPath(paths, json.browser_action?.default_popup);
+  const icons = [
+    json.icons,
+    json.action?.default_icon,
+    json.browser_action?.default_icon,
+  ];
+  for (const icon of icons) {
+    if (typeof icon === "string") addPath(paths, icon);
+    else if (icon && typeof icon === "object") {
+      for (const value of Object.values(icon)) addPath(paths, value);
+    }
+  }
+  for (const cs of json.content_scripts || []) {
+    for (const file of [...(cs.js || []), ...(cs.css || [])]) addPath(paths, file);
+  }
+  for (const page of json.sandbox?.pages || []) addPath(paths, page);
+  const resources = json.web_accessible_resources || [];
+  for (const entry of resources) {
+    if (typeof entry === "string") addPath(paths, entry);
+    else for (const file of entry.resources || []) addPath(paths, file);
+  }
+  return paths;
+}
+
+function existsExact(ctx, dir, fileRel) {
+  const parts = fileRel.split("/").filter(Boolean);
+  let cur = dir;
+  for (let i = 0; i < parts.length; i += 1) {
+    const names = ctx.dirs.get(cur) || [];
+    const part = parts[i];
+    if (!names.includes(part)) {
+      const folded = names.find((name) => name.toLowerCase() === part.toLowerCase());
+      const at = [cur, ...parts.slice(0, i + 1)].filter(Boolean).join("/");
+      if (folded) return { ok: false, reason: `${at} does not match the on-disk name ${folded}` };
+      return { ok: false, reason: `missing ${at}` };
+    }
+    cur = cur ? `${cur}/${part}` : part;
+  }
+  return { ok: true };
+}
+
+const PERMISSION_NEEDLES = {
+  storage: /chrome\.storage\b/,
+  tabs: /chrome\.tabs\b/,
+  cookies: /chrome\.cookies\b/,
+  scripting: /chrome\.scripting\b/,
+  alarms: /chrome\.alarms\b/,
+  notifications: /chrome\.notifications\b/,
+  identity: /chrome\.identity\b/,
+  contextMenus: /chrome\.contextMenus\b/,
+  webRequest: /chrome\.webRequest\b/,
+  declarativeNetRequest: /chrome\.declarativeNetRequest\b/,
+  declarativeNetRequestFeedback: /chrome\.declarativeNetRequest\b/,
+  history: /chrome\.history\b/,
+  bookmarks: /chrome\.bookmarks\b/,
+  downloads: /chrome\.downloads\b/,
+  topSites: /chrome\.topSites\b/,
+  browsingData: /chrome\.browsingData\b/,
+  management: /chrome\.management\b/,
+  pageCapture: /chrome\.pageCapture\b/,
+  tabGroups: /chrome\.tabGroups\b/,
+  sidePanel: /chrome\.sidePanel\b/,
+  offscreen: /chrome\.offscreen\b/,
+  tts: /chrome\.tts\b/,
+  webNavigation: /chrome\.webNavigation\b/,
+  desktopCapture: /chrome\.desktopCapture\b/,
+  tabCapture: /chrome\.tabCapture\b/,
+  "system.storage": /chrome\.system\.storage\b/,
+};
+
+const BROAD_HOSTS = new Set(["<all_urls>", "*://*/*", "http://*/*", "https://*/*", "*://*/"]);
+
+const RESTRICTED_PERMISSIONS = [
+  "android.permission.READ_SMS",
+  "android.permission.SEND_SMS",
+  "android.permission.RECEIVE_SMS",
+  "android.permission.RECEIVE_MMS",
+  "android.permission.READ_CALL_LOG",
+  "android.permission.WRITE_CALL_LOG",
+  "android.permission.PROCESS_OUTGOING_CALLS",
+  "android.permission.MANAGE_EXTERNAL_STORAGE",
+  "android.permission.QUERY_ALL_PACKAGES",
+  "android.permission.ACCESS_BACKGROUND_LOCATION",
+  "android.permission.SYSTEM_ALERT_WINDOW",
+  "android.permission.READ_MEDIA_IMAGES",
+  "android.permission.READ_MEDIA_VIDEO",
+  "android.permission.REQUEST_INSTALL_PACKAGES",
+];
+
+function joinProblems(problems) {
+  return problems.slice(0, 12).join("\n");
+}
+
+function noManifest() {
+  return { status: "fail", detail: "No manifest.json with a numeric manifest_version." };
+}
+
+export const autoChecks = {
+  "cws.manifest.valid": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = manifests
+      .filter((item) => item.json.manifest_version !== 3)
+      .map((item) => `${item.rel} declares manifest_version ${item.json.manifest_version}`);
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: manifests.map((item) => item.rel).join(", ") };
+  },
+
+  "cws.manifest.files": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    for (const item of manifests) {
+      for (const fileRel of manifestPaths(item.json)) {
+        const found = existsExact(ctx, item.dir, fileRel);
+        if (!found.ok) problems.push(`${item.rel}: ${found.reason}`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Referenced files exist with matching case." };
+  },
+
+  "cws.mv3.remote-code": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    const scriptSrc = /<script\b[^>]*\bsrc\s*=\s*['"](?:https?:)?\/\/[^'"]+/gi;
+    const remoteImport = /\bimport\s*(?:[^'"]*from\s*)?\(?\s*['"]https?:\/\/[^'"]+/gi;
+    const importScripts = /importScripts\s*\(\s*['"]https?:\/\/[^'"]+/gi;
+    for (const item of manifests) {
+      const bg = item.json.background?.service_worker;
+      if (typeof bg === "string" && /^https?:\/\//.test(bg)) {
+        problems.push(`${item.rel}: service_worker is a remote URL`);
+      }
+      for (const [rel, text] of ctx.texts) {
+        if (!under(item.dir, rel)) continue;
+        for (const match of text.matchAll(scriptSrc)) {
+          problems.push(`${rel}:${lineOf(text, match.index)} remote script ${match[0].slice(0, 120)}`);
+        }
+        for (const match of text.matchAll(remoteImport)) {
+          problems.push(`${rel}:${lineOf(text, match.index)} remote import`);
+        }
+        for (const match of text.matchAll(importScripts)) {
+          problems.push(`${rel}:${lineOf(text, match.index)} remote importScripts`);
+        }
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "No remote script URL in the package." };
+  },
+
+  "cws.mv3.string-exec": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    const pattern = /\beval\s*\(|\bnew\s+Function\s*\(|\bsetTimeout\s*\(\s*['"`]|\bsetInterval\s*\(\s*['"`]|unsafe-eval/g;
+    for (const item of manifests) {
+      const policy = JSON.stringify(item.json.content_security_policy || "");
+      if (policy.includes("unsafe-eval")) problems.push(`${item.rel}: content_security_policy allows unsafe-eval`);
+      for (const [rel, text] of ctx.texts) {
+        if (!under(item.dir, rel) || rel.endsWith(".json")) continue;
+        for (const match of text.matchAll(pattern)) {
+          problems.push(`${rel}:${lineOf(text, match.index)} ${match[0].slice(0, 40)}`);
+        }
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "No string execution found." };
+  },
+
+  "cws.permissions.unused": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    for (const item of manifests) {
+      const declared = [
+        ...(item.json.permissions || []),
+        ...(item.json.optional_permissions || []),
+      ].filter((name) => typeof name === "string" && PERMISSION_NEEDLES[name]);
+      const { blob } = textsUnder(ctx, item.dir, "manifest.json");
+      for (const name of declared) {
+        if (!PERMISSION_NEEDLES[name].test(blob)) {
+          problems.push(`${item.rel}: ${name} is declared and not called`);
+        }
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Declared API permissions that this scan knows are called." };
+  },
+
+  "cws.permissions.broad-host": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    for (const item of manifests) {
+      const hosts = [
+        ...(item.json.host_permissions || []),
+        ...(item.json.permissions || []),
+        ...(item.json.optional_host_permissions || []),
+        ...(item.json.optional_permissions || []),
+      ];
+      for (const host of hosts) {
+        if (typeof host === "string" && BROAD_HOSTS.has(host)) {
+          problems.push(`${item.rel}: ${host}`);
+        }
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "No all-sites host pattern." };
+  },
+
+  "cws.metadata.listing": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    for (const item of manifests) {
+      const { json } = item;
+      const name = typeof json.name === "string" ? json.name.trim() : "";
+      const description = typeof json.description === "string" ? json.description.trim() : "";
+      if (name.length < 2 || name.startsWith("__MSG_")) {
+        problems.push(`${item.rel}: name is missing. A localized name still needs a default message.`);
+      }
+      if (description.length < 40) {
+        problems.push(`${item.rel}: description is shorter than a sentence (${description.length} characters).`);
+      }
+      const icon = json.icons?.["128"] || json.icons?.[128];
+      if (!icon) problems.push(`${item.rel}: icons.128 is missing`);
+      else {
+        const found = existsExact(ctx, item.dir, String(icon).split("?")[0]);
+        if (!found.ok) problems.push(`${item.rel}: ${found.reason}`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Name, description, and 128px icon are present." };
+  },
+
+  "cws.metadata.repetition": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    for (const item of manifests) {
+      const description = String(item.json.description || "");
+      const counts = new Map();
+      for (const word of description.toLowerCase().match(/[a-z][a-z0-9']{3,}/g) || []) {
+        counts.set(word, (counts.get(word) || 0) + 1);
+      }
+      const hot = [...counts.entries()].filter(([, count]) => count >= 6);
+      if (hot.length) {
+        problems.push(`${item.rel}: repeated ${hot.map(([word, count]) => `${word} (${count})`).join(", ")}`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Description does not repeat a word six times." };
+  },
+
+  "cws.code.obfuscated": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    for (const item of manifests) {
+      for (const [rel, text] of ctx.texts) {
+        if (!under(item.dir, rel) || !/\.(js|mjs|cjs)$/.test(rel)) continue;
+        if (/_0x[a-f0-9]{4,}/i.test(text) || /eval\s*\(\s*atob\s*\(/.test(text)) {
+          problems.push(`${rel}: packed or decoded execution`);
+          continue;
+        }
+        const hex = text.match(/\\x[0-9a-f]{2}/gi);
+        if (hex && hex.length > 40) problems.push(`${rel}: ${hex.length} hex escapes`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "No packed code found." };
+  },
+
+  "cws.transport.https": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    return httpFindings(ctx, manifests.map((item) => item.dir));
+  },
+
+  "apple.privacy.usage": async (ctx) => {
+    const sources = appleSources(ctx);
+    const purposes = purposeMap(ctx);
+    if (sources.length === 0 && purposes.size === 0 && !hasAppleProject(ctx)) {
+      return { status: "skip", detail: "No Apple app sources." };
+    }
+    const problems = [];
+    const blob = sources.map(([, text]) => text).join("\n");
+    for (const rule of USAGE_RULES) {
+      if (!rule.re.test(blob)) continue;
+      const hit = rule.keys.some((key) => (purposes.get(key) || "").trim().length >= 20);
+      if (!hit) {
+        problems.push(`${rule.label} is used and ${rule.keys.join(" or ")} is missing or shorter than 20 characters.`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    if (purposes.size === 0 && sources.length === 0) {
+      return { status: "fail", detail: "No Info.plist or Expo infoPlist was found for this Apple project." };
+    }
+    return { status: "pass", detail: "Purpose strings cover the protected APIs this scan found." };
+  },
+
+  "apple.privacy.manifest": async (ctx) => {
+    const sources = appleSources(ctx);
+    const blob = sources.map(([, text]) => text).join("\n");
+    const needed = REQUIRED_REASON_APIS.filter((api) => api.re.test(blob));
+    if (needed.length === 0) return { status: "pass", detail: "No required-reason API call found." };
+    const manifests = [...ctx.texts.entries()].filter(([rel]) => rel.endsWith("PrivacyInfo.xcprivacy"));
+    if (manifests.length === 0) {
+      return {
+        status: "fail",
+        detail: `Missing PrivacyInfo.xcprivacy for ${needed.map((api) => api.category).join(", ")}.`,
+      };
+    }
+    const declared = manifests.map(([, text]) => text).join("\n");
+    const missing = needed.filter((api) => !declared.includes(api.category));
+    if (missing.length) {
+      return {
+        status: "fail",
+        detail: `Privacy manifest does not declare ${missing.map((api) => api.category).join(", ")}.`,
+      };
+    }
+    return { status: "pass", detail: "Privacy manifest declares the required-reason categories this scan found." };
+  },
+
+  "apple.binary.uiwebview": async (ctx) => {
+    const problems = [];
+    for (const [rel, text] of ctx.texts) {
+      if (!/\.(swift|m|mm|h|plist|pbxproj|json|gradle)$/.test(rel)) continue;
+      const match = text.match(/\bUIWebView\b/);
+      if (match) problems.push(`${rel}:${lineOf(text, match.index)} UIWebView`);
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "No UIWebView symbol." };
+  },
+
+  "apple.privacy.encryption": async (ctx) => {
+    let answered = false;
+    for (const [rel, text] of ctx.texts) {
+      if (rel.endsWith("Info.plist") && text.includes("ITSAppUsesNonExemptEncryption")) answered = true;
+      if (rel.endsWith(".pbxproj") && text.includes("INFOPLIST_KEY_ITSAppUsesNonExemptEncryption")) answered = true;
+      if (rel.endsWith("app.json") || rel.endsWith("app.config.js") || rel.endsWith("app.config.ts")) {
+        if (text.includes("ITSAppUsesNonExemptEncryption")) answered = true;
+      }
+    }
+    if (!answered && [...ctx.texts.keys()].some((rel) => rel.endsWith("Info.plist") || rel.includes(".xcodeproj/"))) {
+      return {
+        status: "fail",
+        detail: "ITSAppUsesNonExemptEncryption is not set in Info.plist, the Expo config, or INFOPLIST_KEY_ITSAppUsesNonExemptEncryption.",
+      };
+    }
+    if (!answered) {
+      return { status: "fail", detail: "No encryption answer found. Set ITSAppUsesNonExemptEncryption before upload." };
+    }
+    return { status: "pass", detail: "Export compliance is answered in the project." };
+  },
+
+  "apple.review.localhost": async (ctx) => localhostFindings(ctx, appleSourceExt),
+
+  "apple.metadata.placeholder": async (ctx) => {
+    const problems = [];
+    const pattern = /lorem ipsum|your app name|app name here|placeholder text/gi;
+    for (const [rel, text] of appleSources(ctx)) {
+      for (const match of text.matchAll(pattern)) {
+        problems.push(`${rel}:${lineOf(text, match.index)} ${match[0]}`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "No placeholder copy found." };
+  },
+
+  "play.target.api": async (ctx) => {
+    const values = [];
+    for (const [rel, text] of ctx.texts) {
+      if (debugPath(rel)) continue;
+      if (!/gradle|xml|kts|properties/.test(rel)) continue;
+      for (const match of text.matchAll(/targetSdk(?:Version)?\s*=?\s*(\d+)/g)) {
+        values.push({ rel, value: Number(match[1]), line: lineOf(text, match.index) });
+      }
+      for (const match of text.matchAll(/android:targetSdkVersion="(\d+)"/g)) {
+        values.push({ rel, value: Number(match[1]), line: lineOf(text, match.index) });
+      }
+    }
+    if (values.length === 0) {
+      return {
+        status: "fail",
+        detail: "No numeric targetSdk or targetSdkVersion. Phone and tablet updates need API 36.",
+      };
+    }
+    const low = values.filter((item) => item.value < 36);
+    if (low.length) {
+      return {
+        status: "fail",
+        detail: `${low.map((item) => `${item.rel}:${item.line} targets API ${item.value}`).join("\n")}\nPhones and tablets need API 36. Attest pass only for Wear OS or Automotive at API 35, or Android TV or XR at API 34.`,
+      };
+    }
+    return { status: "pass", detail: `targetSdk ${Math.min(...values.map((item) => item.value))} or higher.` };
+  },
+
+  "play.release.debuggable": async (ctx) => {
+    const problems = [];
+    for (const [rel, text] of ctx.texts) {
+      if (debugPath(rel)) continue;
+      if (rel.endsWith("AndroidManifest.xml") && /android:debuggable="true"/.test(text)) {
+        problems.push(`${rel}: android:debuggable="true"`);
+      }
+      if (/\.gradle|\.kts$/.test(rel)) {
+        const match = text.match(/release\s*\{[^}]*debuggable\s*=?\s*true/);
+        if (match) problems.push(`${rel}:${lineOf(text, match.index)} release debuggable true`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Release is not debuggable." };
+  },
+
+  "play.abi.64bit": async (ctx) => {
+    const so = ctx.files.filter((file) => file.name.endsWith(".so"));
+    if (so.length === 0) return { status: "pass", detail: "No native libraries." };
+    const abiOf = (rel) => rel.split("/").find((part) => ["armeabi-v7a", "armeabi", "arm64-v8a", "x86", "x86_64"].includes(part));
+    const abis = new Set(so.map((file) => abiOf(file.rel)).filter(Boolean));
+    const needs64 = [...abis].some((abi) => abi === "armeabi-v7a" || abi === "armeabi" || abi === "x86");
+    if (needs64 && !abis.has("arm64-v8a")) {
+      return { status: "fail", detail: `Native ABIs: ${[...abis].join(", ")}. Add arm64-v8a.` };
+    }
+    return { status: "pass", detail: `Native ABIs: ${[...abis].join(", ") || "unscoped"}.` };
+  },
+
+  "play.permissions.restricted": async (ctx) => {
+    const problems = [];
+    for (const [rel, text] of ctx.texts) {
+      if (!rel.endsWith("AndroidManifest.xml") || debugPath(rel)) continue;
+      for (const name of RESTRICTED_PERMISSIONS) {
+        if (text.includes(name)) problems.push(`${rel}: ${name}`);
+      }
+      if (text.includes("android.accessibilityservice.AccessibilityService")) {
+        problems.push(`${rel}: AccessibilityService`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "No restricted permission found in the main manifest." };
+  },
+
+  "play.billing.library": async (ctx) => {
+    const problems = [];
+    const pattern = /com\.android\.billingclient:billing(?:-ktx)?:(\d+)\.(\d+)(?:\.(\d+))?/g;
+    for (const [rel, text] of ctx.texts) {
+      for (const match of text.matchAll(pattern)) {
+        const major = Number(match[1]);
+        if (major < 8) problems.push(`${rel}:${lineOf(text, match.index)} billing ${match[1]}.${match[2]}`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "No Play Billing dependency older than 8." };
+  },
+
+  "play.backup.sensitive": async (ctx) => {
+    const problems = [];
+    for (const [rel, text] of ctx.texts) {
+      if (!rel.endsWith("AndroidManifest.xml") || debugPath(rel)) continue;
+      if (/android:allowBackup="true"/.test(text)
+        && !/android:fullBackupContent=/.test(text)
+        && !/android:dataExtractionRules=/.test(text)) {
+        problems.push(`${rel}: allowBackup is true without backup rules`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "No unrestricted explicit backup." };
+  },
+
+  "ship.scan.complete": async (ctx) => {
+    if (ctx.truncated) {
+      return { status: "fail", detail: `Stopped after ${ctx.files.length} files. Narrow the path you scan.` };
+    }
+    return { status: "pass", detail: `Read ${ctx.files.length} files.` };
+  },
+
+  "ship.secrets.clear": async (ctx) => {
+    const rules = [
+      { name: "AWS access key", re: /AKIA[0-9A-Z]{16}/ },
+      { name: "private key", re: /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/ },
+      { name: "Stripe secret key", re: /\b[sr]k_(?:live|test)_[0-9A-Za-z]{8,}/ },
+    ];
+    const problems = [];
+    for (const [rel, text] of ctx.texts) {
+      if (debugPath(rel) && /\/(test|tests)\//.test(rel)) continue;
+      for (const rule of rules) {
+        const match = rule.re.exec(text);
+        rule.re.lastIndex = 0;
+        if (!match) continue;
+        problems.push(`${rel}:${lineOf(text, match.index)} ${rule.name} (${match[0].slice(0, 4)}…)`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "No live secret pattern found." };
+  },
+};
+
+function httpFindings(ctx, dirs) {
+  const problems = [];
+  const pattern = /http:\/\/[^\s'")<>]+/g;
+  for (const [rel, text] of ctx.texts) {
+    if (!dirs.some((dir) => under(dir, rel))) continue;
+    for (const match of text.matchAll(pattern)) {
+      const url = match[0];
+      if (/^http:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|www\.w3\.org|schemas\.android\.com|www\.apple\.com|ns\.adobe\.com)/.test(url)) {
+        continue;
+      }
+      problems.push(`${rel}:${lineOf(text, match.index)} ${url.slice(0, 80)}`);
+    }
+  }
+  if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+  return { status: "pass", detail: "No plain http URL found." };
+}
+
+const appleSourceExt = /\.(swift|m|mm|h|plist|storyboard|strings)$/;
+
+function appleSources(ctx) {
+  return [...ctx.texts.entries()].filter(([rel]) => appleSourceExt.test(rel) && !debugPath(rel));
+}
+
+function hasAppleProject(ctx) {
+  return ctx.files.some((file) => file.rel.includes(".xcodeproj/") || file.rel.includes(".xcworkspace/"));
+}
+
+function plistStringMap(text) {
+  const map = new Map();
+  const stringRe = /<key>([^<]+)<\/key>\s*<string>([^<]*)<\/string>/g;
+  for (const match of text.matchAll(stringRe)) map.set(match[1], match[2]);
+  return map;
+}
+
+function purposeMap(ctx) {
+  const map = new Map();
+  for (const [rel, text] of ctx.texts) {
+    if (rel.endsWith("Info.plist")) {
+      for (const [key, value] of plistStringMap(text)) map.set(key, value);
+    }
+    if (rel.endsWith("app.json")) {
+      const json = parseJson(text);
+      const info = json?.expo?.ios?.infoPlist || json?.ios?.infoPlist;
+      if (info && typeof info === "object") {
+        for (const [key, value] of Object.entries(info)) {
+          if (typeof value === "string") map.set(key, value);
+        }
+      }
+    }
+  }
+  return map;
+}
+
+const USAGE_RULES = [
+  { keys: ["NSCameraUsageDescription"], re: /\bAVCapture(Device|Session|PhotoOutput)\b/, label: "camera" },
+  { keys: ["NSMicrophoneUsageDescription"], re: /\bAVAudioRecorder\b|\brequestRecordPermission\b/, label: "microphone" },
+  { keys: ["NSCameraUsageDescription", "NSPhotoLibraryUsageDescription"], re: /\bUIImagePickerController\b/, label: "image picker" },
+  { keys: ["NSPhotoLibraryUsageDescription"], re: /\bPHPhotoLibrary\b|\bPHPickerViewController\b|\bPHAsset\b/, label: "photo library" },
+  { keys: ["NSLocationWhenInUseUsageDescription"], re: /\bCLLocationManager\b/, label: "location" },
+  { keys: ["NSLocationAlwaysAndWhenInUseUsageDescription"], re: /\brequestAlwaysAuthorization\b/, label: "always location" },
+  { keys: ["NSContactsUsageDescription"], re: /\bCNContactStore\b/, label: "contacts" },
+  { keys: ["NSCalendarsUsageDescription"], re: /\bEKEventStore\b/, label: "calendar" },
+  { keys: ["NSBluetoothAlwaysUsageDescription"], re: /\bCBCentralManager\b|\bCBPeripheralManager\b/, label: "bluetooth" },
+  { keys: ["NSFaceIDUsageDescription"], re: /\bLAContext\b/, label: "Face ID" },
+  { keys: ["NSUserTrackingUsageDescription"], re: /\bATTrackingManager\b/, label: "tracking" },
+  { keys: ["NSMotionUsageDescription"], re: /\bCMMotionManager\b/, label: "motion" },
+  { keys: ["NSSpeechRecognitionUsageDescription"], re: /\bSFSpeechRecognizer\b/, label: "speech recognition" },
+];
+
+const REQUIRED_REASON_APIS = [
+  { category: "NSPrivacyAccessedAPICategoryUserDefaults", re: /\bUserDefaults\b/ },
+  { category: "NSPrivacyAccessedAPICategorySystemBootTime", re: /\bsystemUptime\b/ },
+  { category: "NSPrivacyAccessedAPICategoryDiskSpace", re: /\bvolumeAvailableCapacity\b|\bsystemFreeSize\b/ },
+  { category: "NSPrivacyAccessedAPICategoryActiveKeyboards", re: /\bactiveInputModes\b/ },
+  { category: "NSPrivacyAccessedAPICategoryFileTimestamp", re: /\bNSURLContentModificationDateKey\b|\bNSFileModificationDate\b|\battributesOfItem\(atPath/ },
+];
+
+function localhostFindings(ctx, extRe) {
+  const problems = [];
+  const pattern = /https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?/g;
+  for (const [rel, text] of ctx.texts) {
+    if (!extRe.test(rel) || debugPath(rel)) continue;
+    for (const match of text.matchAll(pattern)) {
+      problems.push(`${rel}:${lineOf(text, match.index)} ${match[0]}`);
+    }
+  }
+  if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+  return { status: "pass", detail: "No localhost URL in release sources." };
+}
+
+export const autoIds = Object.keys(autoChecks);

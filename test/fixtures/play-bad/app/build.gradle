@@ -1,0 +1,16 @@
+plugins {
+    id "com.android.application"
+}
+android {
+    defaultConfig {
+        targetSdk = 34
+    }
+    buildTypes {
+        release {
+            debuggable true
+        }
+    }
+}
+dependencies {
+    implementation "com.android.billingclient:billing:7.1.1"
+}

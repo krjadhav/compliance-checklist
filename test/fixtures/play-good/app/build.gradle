@@ -1,0 +1,11 @@
+plugins {
+    id "com.android.application"
+}
+android {
+    defaultConfig {
+        targetSdk = 36
+    }
+}
+dependencies {
+    implementation "com.android.billingclient:billing:8.0.0"
+}
