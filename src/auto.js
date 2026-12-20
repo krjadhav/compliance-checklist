@@ -50,6 +50,10 @@ function chromeManifests(ctx) {
   return found;
 }
 
+function firefoxManifests(ctx) {
+  return chromeManifests(ctx);
+}
+
 function addPath(paths, value) {
   if (typeof value !== "string") return;
   if (value.includes("*") || /^(https?:)?\/\//.test(value) || value.startsWith("data:")) return;
@@ -347,6 +351,75 @@ export const autoChecks = {
     const manifests = chromeManifests(ctx);
     if (manifests.length === 0) return noManifest();
     return httpFindings(ctx, manifests.map((item) => item.dir));
+  },
+
+
+  "amo.manifest.valid": async (ctx) => {
+    const manifests = firefoxManifests(ctx);
+    if (manifests.length === 0) return { status: "fail", detail: "No manifest.json with a numeric manifest_version." };
+    const problems = manifests
+      .filter((item) => ![2, 3].includes(item.json.manifest_version))
+      .map((item) => `${item.rel} declares manifest_version ${item.json.manifest_version}`);
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: manifests.map((item) => item.rel).join(", ") };
+  },
+
+  "amo.manifest.id": async (ctx) => {
+    const manifests = firefoxManifests(ctx);
+    if (manifests.length === 0) return { status: "fail", detail: "No manifest.json with a numeric manifest_version." };
+    const problems = [];
+    for (const item of manifests) {
+      const id = item.json.browser_specific_settings?.gecko?.id || item.json.applications?.gecko?.id;
+      if (!id) problems.push(`${item.rel}: browser_specific_settings.gecko.id is missing`);
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "A gecko add-on ID is declared." };
+  },
+
+  "amo.data.collection": async (ctx) => {
+    const manifests = firefoxManifests(ctx);
+    if (manifests.length === 0) return { status: "fail", detail: "No manifest.json with a numeric manifest_version." };
+    const problems = [];
+    for (const item of manifests) {
+      const declared = item.json.browser_specific_settings?.gecko?.data_collection_permissions;
+      if (!declared) {
+        problems.push(`${item.rel}: browser_specific_settings.gecko.data_collection_permissions is missing`);
+        continue;
+      }
+      const required = Array.isArray(declared.required) ? declared.required : [];
+      if (required.includes("technicalAndInteraction")) {
+        problems.push(`${item.rel}: technicalAndInteraction cannot be a required data type`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Data collection is declared in the manifest." };
+  },
+
+  "amo.code.remote": async (ctx) => {
+    const manifests = firefoxManifests(ctx);
+    if (manifests.length === 0) return { status: "fail", detail: "No manifest.json with a numeric manifest_version." };
+    const problems = [];
+    const scriptSrc = /<script\b[^>]*\bsrc\s*=\s*['"](?:https?:)?\/\/[^'"]+/gi;
+    const remoteImport = /\bimport\s*(?:[^'"]*from\s*)?\(?\s*['"]https?:\/\/[^'"]+/gi;
+    const importScripts = /importScripts\s*\(\s*['"]https?:\/\/[^'"]+/gi;
+    for (const item of manifests) {
+      const csp = JSON.stringify(item.json.content_security_policy || "");
+      if (/https?:\/\//.test(csp)) problems.push(`${item.rel}: content_security_policy allows a remote origin`);
+      for (const [rel, text] of ctx.texts) {
+        if (!under(item.dir, rel)) continue;
+        for (const match of text.matchAll(scriptSrc)) {
+          problems.push(`${rel}:${lineOf(text, match.index)} remote script ${match[0].slice(0, 120)}`);
+        }
+        for (const match of text.matchAll(remoteImport)) {
+          problems.push(`${rel}:${lineOf(text, match.index)} remote import`);
+        }
+        for (const match of text.matchAll(importScripts)) {
+          problems.push(`${rel}:${lineOf(text, match.index)} remote importScripts`);
+        }
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "No remote script URL in the package." };
   },
 
   "apple.privacy.usage": async (ctx) => {

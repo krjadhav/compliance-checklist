@@ -16,7 +16,11 @@ export function detectStores(ctx) {
   for (const [rel, text] of ctx.texts) {
     if (path.posix.basename(rel) === "manifest.json") {
       const json = parseJson(text);
-      if (json && typeof json.manifest_version === "number") stores.add("chrome");
+      if (json && typeof json.manifest_version === "number") {
+        const gecko = json.browser_specific_settings?.gecko || json.applications?.gecko;
+        if (gecko) stores.add("firefox");
+        else stores.add("chrome");
+      }
     }
     if (rel.endsWith("Info.plist") && text.includes("<key>CFBundleIdentifier</key>")) stores.add("apple");
     if (rel.endsWith("app.json")) {

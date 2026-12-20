@@ -20,6 +20,7 @@ export function evaluate({ stores, autoResults, attestations, strict = false }) 
       do: check.do,
       pass: check.pass,
       review_code: check.review_code || "",
+      source: check.source || "",
       overridable: Boolean(check.overridable),
       allow_na: Boolean(check.allow_na),
       attest_by: check.attest_by || (check.kind === "human" ? "human" : "agent"),

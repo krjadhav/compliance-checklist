@@ -184,3 +184,19 @@ test("the published checklist page matches the catalog", async () => {
   assert.equal(page, renderCatalogPage(readVersion()));
   assert.match(page, new RegExp(`<p class="version">v${readVersion()}</p>`));
 });
+
+test("firefox manifest id, data collection, and remote code", async () => {
+  const bad = await scan(fixture("firefox-bad"));
+  assert.deepEqual(bad.stores, ["firefox"]);
+  assert.equal(status(bad, "amo.manifest.valid"), "pass");
+  assert.equal(status(bad, "amo.manifest.id"), "fail");
+  assert.equal(status(bad, "amo.data.collection"), "fail");
+  assert.equal(status(bad, "amo.code.remote"), "fail");
+
+  const good = await scan(fixture("firefox-good"));
+  assert.deepEqual(good.stores, ["firefox"]);
+  assert.equal(status(good, "amo.manifest.valid"), "pass");
+  assert.equal(status(good, "amo.manifest.id"), "pass");
+  assert.equal(status(good, "amo.data.collection"), "pass");
+  assert.equal(status(good, "amo.code.remote"), "pass");
+});

@@ -1,6 +1,6 @@
 ---
 name: pre-submit
-description: Run the store submission checklist before uploading an iOS app, an Android app, or a Chrome extension. Use when the user is about to submit, ship, publish, or upload to the App Store, Google Play, or the Chrome Web Store, or when they ask for a compliance check, a rejection review, or a pre-submit scan.
+description: Run the store submission checklist before uploading an iOS app, an Android app, a Chrome extension, or a Firefox add-on. Use when the user is about to submit, ship, publish, or upload to the App Store, Google Play, the Chrome Web Store, or Firefox Add-ons (AMO), or when they ask for a compliance check, a rejection review, or a pre-submit scan.
 ---
 
 # Pre-submit
@@ -21,7 +21,7 @@ node bin/pre-submit.mjs <project> --json
 
 - `0` and `"verdict": "CLEAR"` means this checklist is done. The store can still reject the submission. Show the user the warnings, then upload only if they still want to.
 - `1` and `"verdict": "BLOCKED"` means do not upload.
-- `2` means the command was misused, or the folder has no Chrome extension, iOS app, or Android app. Ask which store, then rerun with `--store chrome`, `--store apple`, or `--store google`.
+- `2` means the command was misused, or the folder has no Chrome or Firefox extension, iOS app, or Android app. Ask which store, then rerun with `--store chrome`, `--store firefox`, `--store apple`, or `--store google`. A manifest with `browser_specific_settings.gecko` is detected as Firefox; pass `--store chrome` explicitly for a cross-browser package you are uploading to Chrome.
 
 ## While the verdict is BLOCKED
 

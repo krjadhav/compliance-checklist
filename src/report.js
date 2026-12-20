@@ -5,6 +5,7 @@ const STORE_LABEL = {
   chrome: "Chrome Web Store",
   apple: "App Store",
   google: "Google Play",
+  firefox: "Firefox Add-ons",
   ship: "Every store",
 };
 
@@ -43,8 +44,8 @@ export function renderText(report, { verbose = false } = {}) {
     "",
   ];
   if (report.verdict === "NOT_CHECKED") {
-    lines.push("No Chrome extension, iOS app, or Android app was found in that folder.");
-    lines.push("Point the command at the project, or pass --store chrome, apple, or google.");
+    lines.push("No Chrome or Firefox extension, iOS app, or Android app was found in that folder.");
+    lines.push("Point the command at the project, or pass --store chrome, apple, google, or firefox.");
     return lines.join("\n");
   }
 
@@ -101,7 +102,7 @@ ${blocks || "<p>Nothing is open.</p>"}`;
 
 export function renderCatalogPage(version) {
   let body = `<p>An agent loads <code>skills/pre-submit/SKILL.md</code> and runs <code>node bin/pre-submit.mjs</code> before upload. The command enforces this list. A clear run means the skill is done. The store can still reject the submission.</p>`;
-  for (const store of ["chrome", "apple", "google", "ship"]) {
+  for (const store of ["chrome", "firefox", "apple", "google", "ship"]) {
     body += `<h2>${STORE_LABEL[store]}</h2>`;
     for (const check of checks.filter((item) => item.store === store)) {
       const code = check.review_code ? ` · ${escapeHtml(check.review_code)}` : "";

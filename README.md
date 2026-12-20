@@ -1,6 +1,6 @@
 # Pre-submit
 
-An agent runs this before uploading an iOS app, an Android app, or a Chrome extension. Load `skills/pre-submit/SKILL.md` and follow it. The skill exits the scan at 0 only when every blocker is closed.
+An agent runs this before uploading an iOS app, an Android app, a Chrome extension, or a Firefox add-on. Load `skills/pre-submit/SKILL.md` and follow it. The skill exits the scan at 0 only when every blocker is closed.
 
 ```bash
 node bin/pre-submit.mjs /path/to/app --json
