@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "Receipt clip",
+  "description": "Save receipts.",
+  "version": "1.0.0",
+  "browser_specific_settings": { "gecko": {} },
+  "content_security_policy": { "extension_pages": "script-src 'self' https://cdn.example.com" }
+}
