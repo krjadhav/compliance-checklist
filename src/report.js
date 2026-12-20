@@ -100,7 +100,7 @@ ${blocks || "<p>Nothing is open.</p>"}`;
 }
 
 export function renderCatalogPage(version) {
-  let body = `<p>Run <code>node bin/pre-submit.mjs</code> on the project before you upload. The command enforces this list. A clear run means the list is done. The store can still reject the submission.</p>`;
+  let body = `<p>An agent loads <code>skills/pre-submit/SKILL.md</code> and runs <code>node bin/pre-submit.mjs</code> before upload. The command enforces this list. A clear run means the skill is done. The store can still reject the submission.</p>`;
   for (const store of ["chrome", "apple", "google", "ship"]) {
     body += `<h2>${STORE_LABEL[store]}</h2>`;
     for (const check of checks.filter((item) => item.store === store)) {

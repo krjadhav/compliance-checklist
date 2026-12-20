@@ -1,7 +1,7 @@
 {
   "name": "compliance-checklist",
-  "version": "0.1.0",
-  "description": "Pre-submission checklist an agent can run on an iOS app, an Android app, or a Chrome extension.",
+  "version": "0.2.0",
+  "description": "Agent skill that runs a store submission checklist before an App Store, Google Play, or Chrome Web Store upload.",
   "type": "module",
   "bin": {
     "pre-submit": "./bin/pre-submit.mjs"
