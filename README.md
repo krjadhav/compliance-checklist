@@ -1,6 +1,6 @@
 # Install a store submission skill
 
-Install the skill for the store you ship. The agent checks the project before upload and stops while the verdict is `BLOCKED`.
+Install the skill for the store you ship. The same zip works in Claude Code, Codex, Grok, and Kimi Code. The agent checks the project before upload and stops while the verdict is `BLOCKED`.
 
 A clear result means this checklist is done. The store can still reject the submission. You need Node 20 or newer.
 
@@ -8,11 +8,11 @@ A clear result means this checklist is done. The store can still reject the subm
 
 | Store | Skill | Zip |
 | --- | --- | --- |
-| App Store | `checking-app-store` | [checking-app-store.zip](https://github.com/krjadhav/compliance-checklist/releases/download/v0.4.0/checking-app-store.zip) |
-| Google Play | `checking-google-play` | [checking-google-play.zip](https://github.com/krjadhav/compliance-checklist/releases/download/v0.4.0/checking-google-play.zip) |
-| Chrome Web Store | `checking-chrome-web-store` | [checking-chrome-web-store.zip](https://github.com/krjadhav/compliance-checklist/releases/download/v0.4.0/checking-chrome-web-store.zip) |
-| Firefox Add-ons | `checking-firefox-add-ons` | [checking-firefox-add-ons.zip](https://github.com/krjadhav/compliance-checklist/releases/download/v0.4.0/checking-firefox-add-ons.zip) |
-| All four | `pre-submit` | [pre-submit.zip](https://github.com/krjadhav/compliance-checklist/releases/download/v0.4.0/pre-submit.zip) |
+| App Store | `checking-app-store` | [checking-app-store.zip](https://github.com/krjadhav/compliance-checklist/releases/download/v0.4.1/checking-app-store.zip) |
+| Google Play | `checking-google-play` | [checking-google-play.zip](https://github.com/krjadhav/compliance-checklist/releases/download/v0.4.1/checking-google-play.zip) |
+| Chrome Web Store | `checking-chrome-web-store` | [checking-chrome-web-store.zip](https://github.com/krjadhav/compliance-checklist/releases/download/v0.4.1/checking-chrome-web-store.zip) |
+| Firefox Add-ons | `checking-firefox-add-ons` | [checking-firefox-add-ons.zip](https://github.com/krjadhav/compliance-checklist/releases/download/v0.4.1/checking-firefox-add-ons.zip) |
+| All four | `pre-submit` | [pre-submit.zip](https://github.com/krjadhav/compliance-checklist/releases/download/v0.4.1/pre-submit.zip) |
 
 Build the same zips from a clone:
 
@@ -26,29 +26,81 @@ The zips land in `dist/`. Each archive's top folder is one skill, with `SKILL.md
 
 ## Install it
 
-Claude Code, every project on this machine:
+Swap the zip name for the store you want. The examples use the App Store skill. On Windows, `~` is `C:\Users\<you>`. Start a new session after you unzip. The agent reads skills at startup.
+
+### Claude Code
+
+Every project on this machine:
 
 ```bash
 unzip ~/Downloads/checking-app-store.zip -d ~/.claude/skills
 ```
 
-Claude Code, this repository only:
+This repository only:
 
 ```bash
 unzip ~/Downloads/checking-app-store.zip -d .claude/skills
 ```
 
-Other agents that read Agent Skills, including Codex:
+`/checking-app-store` runs it. If a new skill does not appear, run `/reload-skills`.
+
+Claude.ai and the Claude desktop app: open Customize, then Skills, choose Upload skill, and select the zip.
+
+### Codex
+
+Every project on this machine:
 
 ```bash
 unzip ~/Downloads/checking-app-store.zip -d ~/.agents/skills
 ```
 
-Use `.agents/skills` inside a repository when the skill should travel with that project. Swap the zip name for the store you want. On Windows, `~/.claude` is `C:\Users\<you>\.claude`.
+This repository only:
 
-Claude.ai and the Claude desktop app: open Customize, then Skills, choose Upload skill, and select the zip. The archive's top level is the skill folder, and `SKILL.md` is inside it.
+```bash
+unzip ~/Downloads/checking-app-store.zip -d .agents/skills
+```
 
-In Claude Code, `/checking-app-store` runs that skill. If a new skill does not appear, run `/reload-skills`.
+Codex also reads `~/.codex/skills` when that directory is your Codex home. `$checking-app-store` runs it. `/skills` lists what loaded.
+
+### Grok
+
+Every project on this machine:
+
+```bash
+unzip ~/Downloads/checking-app-store.zip -d ~/.grok/skills
+```
+
+This repository only:
+
+```bash
+unzip ~/Downloads/checking-app-store.zip -d .grok/skills
+```
+
+Grok also reads `~/.agents/skills` and `~/.claude/skills`. `/checking-app-store` runs it.
+
+### Kimi Code
+
+Every project on this machine:
+
+```bash
+unzip ~/Downloads/checking-app-store.zip -d ~/.kimi-code/skills
+```
+
+This repository only:
+
+```bash
+unzip ~/Downloads/checking-app-store.zip -d .kimi-code/skills
+```
+
+Kimi Code also reads `~/.agents/skills` and `.agents/skills`. `/skill:checking-app-store` runs it.
+
+Codex, Grok, and Kimi Code share one user folder. Unzip there once if you use more than one of them:
+
+```bash
+unzip ~/Downloads/checking-app-store.zip -d ~/.agents/skills
+```
+
+Claude Code does not read that folder. Unzip a second copy into `~/.claude/skills` for Claude.
 
 ## Use it
 

@@ -1,6 +1,6 @@
 {
   "name": "compliance-checklist",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Agent skill that runs a store submission checklist before an App Store, Google Play, Chrome Web Store, or Firefox Add-ons upload.",
   "type": "module",
   "bin": {

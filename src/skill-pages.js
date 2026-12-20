@@ -50,7 +50,7 @@ function command(layout) {
 }
 
 function where(layout) {
-  return layout === "pack" ? "the skill folder" : "the repository root";
+  return layout === "pack" ? "the directory that contains this SKILL.md" : "the repository root";
 }
 
 export function renderLoop(platform, layout = "repo") {
