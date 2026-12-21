@@ -353,6 +353,78 @@ export const autoChecks = {
     return httpFindings(ctx, manifests.map((item) => item.dir));
   },
 
+  "cws.permissions.optional-runtime": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    for (const item of manifests) {
+      const optional = [
+        ...(item.json.optional_permissions || []),
+        ...(item.json.optional_host_permissions || []),
+      ].filter((name) => typeof name === "string");
+      if (optional.length === 0) continue;
+      const { blob } = textsUnder(ctx, item.dir, "manifest.json");
+      if (!/chrome\.permissions\.request\b/.test(blob)) {
+        problems.push(`${item.rel}: optional ${optional.join(", ")} declared and chrome.permissions.request is never called`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Optional permissions are requested at runtime, or none are declared." };
+  },
+
+  "cws.permissions.net-request": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    for (const item of manifests) {
+      const declared = [
+        ...(item.json.permissions || []),
+        ...(item.json.optional_permissions || []),
+      ];
+      if (declared.includes("webRequestBlocking")) {
+        problems.push(`${item.rel}: webRequestBlocking is policy-installed only in Manifest V3; use declarativeNetRequest rules`);
+      }
+      if (declared.includes("declarativeNetRequestFeedback")) {
+        problems.push(`${item.rel}: declarativeNetRequestFeedback is ignored for Chrome Web Store installs`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "No webRequestBlocking or declarativeNetRequestFeedback declared." };
+  },
+
+  "cws.permissions.sidepanel-offscreen": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    for (const item of manifests) {
+      const declared = [
+        ...(item.json.permissions || []),
+        ...(item.json.optional_permissions || []),
+      ];
+      const hasSidePanelPermission = declared.includes("sidePanel");
+      const hasSidePanelPage = typeof item.json.side_panel?.default_path === "string";
+      if (hasSidePanelPermission && !hasSidePanelPage) {
+        problems.push(`${item.rel}: sidePanel permission without side_panel.default_path`);
+      }
+      if (hasSidePanelPage && !hasSidePanelPermission) {
+        problems.push(`${item.rel}: side_panel.default_path without the sidePanel permission`);
+      }
+      const { blob } = textsUnder(ctx, item.dir, "manifest.json");
+      const createsDocument = /chrome\.offscreen\.createDocument\b/.test(blob);
+      if (declared.includes("offscreen") && !createsDocument) {
+        problems.push(`${item.rel}: offscreen permission declared and chrome.offscreen.createDocument is never called`);
+      }
+      if (createsDocument && !/justification\s*:\s*['"`][^'"`]{8,}['"`]/.test(blob)) {
+        problems.push(`${item.rel}: offscreen.createDocument without a justification string`);
+      }
+      if (createsDocument && !/reasons\s*:/.test(blob)) {
+        problems.push(`${item.rel}: offscreen.createDocument without reasons`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Side panel and offscreen declarations are wired to a surface, or absent." };
+  },
+
 
   "amo.manifest.valid": async (ctx) => {
     const manifests = firefoxManifests(ctx);
