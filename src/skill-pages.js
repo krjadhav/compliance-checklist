@@ -41,9 +41,19 @@ export const platforms = [
     refuse: "Do not publish a Gradle artifact, upload to the Play Console, or run eas submit while the verdict is BLOCKED.",
     look: "Read the release manifest, the Gradle build files, native libraries, and the Play Console Data safety form.",
   },
+  {
+    file: "amazon-appstore.md",
+    skill: "checking-amazon-appstore",
+    store: "amazon",
+    flag: "amazon",
+    title: "Amazon Appstore",
+    description: "Checks an Android app against Amazon Appstore rules before upload. Use when the user is about to submit, publish, or upload to the Amazon Appstore or the Amazon Developer Console, or asks for an Amazon Appstore or Fire OS compliance check.",
+    refuse: "Do not submit the app in the Amazon Developer Console while the verdict is BLOCKED.",
+    look: "Read the release manifest, the Gradle build files, native libraries, and the Developer Console privacy, content rating, and supported-device sections.",
+  },
 ];
 
-const UMBRELLA_DESCRIPTION = "Checks an iOS app, an Android app, a Chrome extension, or a Firefox add-on before store upload. Use when the user is about to submit, ship, publish, or upload to the App Store, Google Play, the Chrome Web Store, or Firefox Add-ons, or asks for a compliance check or pre-submit scan.";
+const UMBRELLA_DESCRIPTION = "Checks an iOS app, an Android app, a Chrome extension, or a Firefox add-on before store upload. Use when the user is about to submit, ship, publish, or upload to the App Store, Google Play, the Chrome Web Store, Firefox Add-ons, or the Amazon Appstore, or asks for a compliance check or pre-submit scan.";
 
 function command(layout) {
   return layout === "pack" ? "node scripts/pre-submit.mjs" : "node bin/pre-submit.mjs";
@@ -143,7 +153,7 @@ ${links}
 
 Finish one platform before you start the next. Omit \`--store\` when the folder contains more than one kind of project and you want every detected store.
 
-A manifest with \`browser_specific_settings.gecko\` is detected as Firefox. Pass \`--store chrome\` when that package is the one you will upload to the Chrome Web Store.
+A manifest with \`browser_specific_settings.gecko\` is detected as Firefox. Pass \`--store chrome\` when that package is the one you will upload to the Chrome Web Store.\n\nAn Android project is detected as Google Play. The Amazon Appstore is detected only from Amazon Appstore SDK markers, so pass \`--store amazon\` for an Amazon upload.
 
 ${renderLoop(null, layout)}
 `;

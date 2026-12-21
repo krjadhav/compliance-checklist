@@ -1,6 +1,6 @@
 ---
 name: pre-submit
-description: "Checks an iOS app, an Android app, a Chrome extension, or a Firefox add-on before store upload. Use when the user is about to submit, ship, publish, or upload to the App Store, Google Play, the Chrome Web Store, or Firefox Add-ons, or asks for a compliance check or pre-submit scan."
+description: "Checks an iOS app, an Android app, a Chrome extension, or a Firefox add-on before store upload. Use when the user is about to submit, ship, publish, or upload to the App Store, Google Play, the Chrome Web Store, Firefox Add-ons, or the Amazon Appstore, or asks for a compliance check or pre-submit scan."
 ---
 
 # Pre-submit
@@ -13,10 +13,13 @@ Read the one platform file that matches the store, then run the loop below.
 - Firefox Add-ons: [firefox-add-ons.md](firefox-add-ons.md), `--store firefox`
 - App Store: [app-store.md](app-store.md), `--store apple`
 - Google Play: [google-play.md](google-play.md), `--store google`
+- Amazon Appstore: [amazon-appstore.md](amazon-appstore.md), `--store amazon`
 
 Finish one platform before you start the next. Omit `--store` when the folder contains more than one kind of project and you want every detected store.
 
 A manifest with `browser_specific_settings.gecko` is detected as Firefox. Pass `--store chrome` when that package is the one you will upload to the Chrome Web Store.
+
+An Android project is detected as Google Play. The Amazon Appstore is detected only from Amazon Appstore SDK markers, so pass `--store amazon` for an Amazon upload.
 
 Copy this list and keep it until the scan exits 0:
 

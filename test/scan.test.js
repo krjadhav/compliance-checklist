@@ -200,3 +200,28 @@ test("firefox manifest id, data collection, and remote code", async () => {
   assert.equal(status(good, "amo.data.collection"), "pass");
   assert.equal(status(good, "amo.code.remote"), "pass");
 });
+
+test("amazon target API, version, GMS dependence, 64-bit pairing, and legacy manifest tag", async () => {
+  const bad = await scan(fixture("amazon-bad"), { store: "amazon" });
+  assert.deepEqual(bad.stores, ["amazon"]);
+  assert.equal(status(bad, "amazon.target.api"), "fail");
+  assert.equal(status(bad, "amazon.version.declared"), "fail");
+  assert.equal(status(bad, "amazon.gms.dependence"), "fail");
+  assert.equal(status(bad, "amazon.native.64bit"), "fail");
+  assert.equal(status(bad, "amazon.manifest.legacy"), "fail");
+
+  const good = await scan(fixture("amazon-good"), { store: "amazon" });
+  assert.deepEqual(good.stores, ["amazon"]);
+  assert.equal(status(good, "amazon.target.api"), "pass");
+  assert.equal(status(good, "amazon.version.declared"), "pass");
+  assert.equal(status(good, "amazon.gms.dependence"), "pass");
+  assert.equal(status(good, "amazon.native.64bit"), "pass");
+  assert.equal(status(good, "amazon.manifest.legacy"), "pass");
+});
+
+test("a plain Android project is not detected as Amazon Appstore", async () => {
+  const play = await scan(fixture("play-good"));
+  assert.deepEqual(play.detected, ["google"]);
+  const amazon = await scan(fixture("amazon-good"));
+  assert.ok(amazon.detected.includes("amazon"));
+});

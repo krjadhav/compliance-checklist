@@ -32,6 +32,13 @@ export function detectStores(ctx) {
       stores.add("google");
     }
     if (rel.endsWith("AndroidManifest.xml")) stores.add("google");
+    // The Amazon Appstore has no manifest marker of its own: an ordinary
+    // Android project is Google Play until Amazon-specific code says
+    // otherwise. Detect Amazon only from explicit Appstore SDK markers,
+    // and let --store amazon cover the rest.
+    if (/com\.amazon\.device|com\.amazon\.android|com\.amazon\.category\.main|<uses-amzn-sdk/.test(text)) {
+      stores.add("amazon");
+    }
   }
   return [...stores].sort();
 }

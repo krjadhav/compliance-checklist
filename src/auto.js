@@ -611,6 +611,98 @@ export const autoChecks = {
     return { status: "pass", detail: "No unrestricted explicit backup." };
   },
 
+  "amazon.target.api": async (ctx) => {
+    const values = [];
+    for (const [rel, text] of ctx.texts) {
+      if (debugPath(rel)) continue;
+      if (!/gradle|xml|kts|properties/.test(rel)) continue;
+      for (const match of text.matchAll(/targetSdk(?:Version)?\s*=?\s*(\d+)/g)) {
+        values.push({ rel, value: Number(match[1]), line: lineOf(text, match.index) });
+      }
+      for (const match of text.matchAll(/android:targetSdkVersion="(\d+)"/g)) {
+        values.push({ rel, value: Number(match[1]), line: lineOf(text, match.index) });
+      }
+    }
+    if (values.length === 0) {
+      return {
+        status: "fail",
+        detail: "No numeric targetSdk or targetSdkVersion. Fire OS 16 needs API 36; older Fire OS versions need less.",
+      };
+    }
+    const low = values.filter((item) => item.value < 36);
+    if (low.length) {
+      return {
+        status: "fail",
+        detail: `${low.map((item) => `${item.rel}:${item.line} targets API ${item.value}`).join("\n")}\nFire OS 16 needs API 36, Fire OS 14 needs API 34, Fire OS 8 needs API 30, Fire OS 7 needs API 28, Fire OS 6 needs API 25. Attest pass only when this binary targets Fire OS versions whose minimum it meets.`,
+      };
+    }
+    return { status: "pass", detail: `targetSdk ${Math.min(...values.map((item) => item.value))} or higher.` };
+  },
+
+  "amazon.version.declared": async (ctx) => {
+    let versionName = "";
+    let versionCode = false;
+    for (const [rel, text] of ctx.texts) {
+      if (debugPath(rel)) continue;
+      if (!/gradle|xml|kts|properties/.test(rel)) continue;
+      const nameMatch = text.match(/android:versionName="([^"]*)"/) || text.match(/versionName\s*=?\s*"([^"]*)"/);
+      if (nameMatch && !versionName) versionName = nameMatch[1];
+      if (/android:versionCode="\d+"/.test(text) || /versionCode\s*=?\s*\d+/.test(text)) versionCode = true;
+    }
+    const problems = [];
+    if (!versionName) problems.push("No versionName declared in the manifest or Gradle files.");
+    else if (versionName.length >= 50) problems.push(`versionName is ${versionName.length} characters; the Appstore needs fewer than 50.`);
+    if (!versionCode) problems.push("No numeric versionCode declared in the manifest or Gradle files.");
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: `versionName "${versionName}" and a versionCode are declared.` };
+  },
+
+  "amazon.gms.dependence": async (ctx) => {
+    const problems = [];
+    const patterns = [
+      { name: "Play Billing dependency", re: /com\.android\.billingclient:billing/ },
+      { name: "Google Play services dependency", re: /com\.google\.android\.gms:/ },
+      { name: "Google Play services meta-data", re: /com\.google\.android\.gms\.version/ },
+    ];
+    for (const [rel, text] of ctx.texts) {
+      if (debugPath(rel)) continue;
+      if (!/gradle|kts|xml|properties/.test(rel)) continue;
+      for (const pattern of patterns) {
+        const match = pattern.re.exec(text);
+        if (match) problems.push(`${rel}:${lineOf(text, match.index)} ${pattern.name}`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "No Play Billing or Google Play services dependency found." };
+  },
+
+  "amazon.native.64bit": async (ctx) => {
+    const so = ctx.files.filter((file) => file.name.endsWith(".so"));
+    if (so.length === 0) return { status: "pass", detail: "No native libraries." };
+    const namesIn = (abi) => new Set(
+      so.filter((file) => file.rel.split("/").includes(abi)).map((file) => file.name),
+    );
+    const arm64 = namesIn("arm64-v8a");
+    const problems = [];
+    for (const abi of ["armeabi-v7a", "armeabi"]) {
+      for (const name of namesIn(abi)) {
+        if (!arm64.has(name)) problems.push(`${name} has a ${abi} build and no arm64-v8a build`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Every 32-bit native library has an arm64-v8a counterpart." };
+  },
+
+  "amazon.manifest.legacy": async (ctx) => {
+    const problems = [];
+    for (const [rel, text] of ctx.texts) {
+      if (!rel.endsWith("AndroidManifest.xml") || debugPath(rel)) continue;
+      if (text.includes("<uses-amzn-sdk")) problems.push(`${rel}: uses-amzn-sdk`);
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "No legacy uses-amzn-sdk tag." };
+  },
+
   "ship.scan.complete": async (ctx) => {
     if (ctx.truncated) {
       return { status: "fail", detail: `Stopped after ${ctx.files.length} files. Narrow the path you scan.` };
