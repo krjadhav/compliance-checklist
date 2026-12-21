@@ -200,3 +200,17 @@ test("firefox manifest id, data collection, and remote code", async () => {
   assert.equal(status(good, "amo.data.collection"), "pass");
   assert.equal(status(good, "amo.code.remote"), "pass");
 });
+
+test("apple privacy manifest consistency for labels", async () => {
+  const bad = await scan(fixture("apple-labels-bad"));
+  assert.deepEqual(bad.stores, ["apple"]);
+  assert.equal(status(bad, "apple.privacy.manifest-consistency"), "fail");
+  const detail = bad.items.find((item) => item.id === "apple.privacy.manifest-consistency").detail;
+  assert.match(detail, /NSPrivacyTrackingDomains/);
+  assert.match(detail, /NSPrivacyCollectedDataTypeLinked/);
+  assert.match(detail, /NSPrivacyCollectedDataTypePurposes/);
+
+  const good = await scan(fixture("apple-labels-good"));
+  assert.deepEqual(good.stores, ["apple"]);
+  assert.equal(status(good, "apple.privacy.manifest-consistency"), "pass");
+});
