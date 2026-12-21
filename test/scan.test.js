@@ -135,6 +135,10 @@ test("play target API, debuggable release, billing, and abi", async () => {
   assert.equal(status(bad, "play.permissions.restricted"), "fail");
   assert.equal(status(bad, "play.billing.library"), "fail");
   assert.equal(status(bad, "play.backup.sensitive"), "fail");
+  assert.equal(status(bad, "play.data.encryption-transit"), "fail");
+  assert.match(bad.items.find((item) => item.id === "play.data.encryption-transit").detail, /usesCleartextTraffic/);
+  assert.equal(status(bad, "play.data.permission-signals"), "fail");
+  assert.match(bad.items.find((item) => item.id === "play.data.permission-signals").detail, /precise location/);
 
   const good = await scan(fixture("play-good"));
   assert.equal(status(good, "play.target.api"), "pass");
@@ -143,6 +147,8 @@ test("play target API, debuggable release, billing, and abi", async () => {
   assert.equal(status(good, "play.permissions.restricted"), "pass");
   assert.equal(status(good, "play.billing.library"), "pass");
   assert.equal(status(good, "play.backup.sensitive"), "pass");
+  assert.equal(status(good, "play.data.encryption-transit"), "pass");
+  assert.equal(status(good, "play.data.permission-signals"), "pass");
 });
 
 test("a secret is reported without its full value", async () => {

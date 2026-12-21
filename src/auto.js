@@ -683,6 +683,54 @@ export const autoChecks = {
     return { status: "pass", detail: "No unrestricted explicit backup." };
   },
 
+  "play.data.encryption-transit": async (ctx) => {
+    const problems = [];
+    const httpPattern = /http:\/\/[^\s'"<>)\\]+/g;
+    for (const [rel, text] of ctx.texts) {
+      if (debugPath(rel)) continue;
+      if (rel.endsWith("AndroidManifest.xml") && /android:usesCleartextTraffic="true"/.test(text)) {
+        problems.push(`${rel}: android:usesCleartextTraffic="true"`);
+      }
+      if (/network[_-]?security[_-]?config/i.test(rel) && /cleartextTrafficPermitted="true"/.test(text)) {
+        problems.push(`${rel}: cleartextTrafficPermitted="true"`);
+      }
+      if (!/\.(kt|kts|java|xml|properties|json)$/.test(rel)) continue;
+      for (const match of text.matchAll(httpPattern)) {
+        const url = match[0];
+        if (/^http:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|www\.w3\.org|schemas\.android\.com|www\.apple\.com|ns\.adobe\.com)/.test(url)) continue;
+        problems.push(`${rel}:${lineOf(text, match.index)} ${url.slice(0, 80)}`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "No cleartext permission or plain http endpoint found." };
+  },
+
+  "play.data.permission-signals": async (ctx) => {
+    const signals = {
+      "android.permission.ACCESS_FINE_LOCATION": "precise location",
+      "android.permission.ACCESS_COARSE_LOCATION": "approximate location",
+      "android.permission.CAMERA": "photos and videos",
+      "android.permission.RECORD_AUDIO": "voice or sound recordings",
+      "android.permission.READ_CONTACTS": "contacts",
+      "android.permission.READ_CALENDAR": "calendar events",
+      "android.permission.BODY_SENSORS": "health and fitness info",
+    };
+    const problems = [];
+    for (const [rel, text] of ctx.texts) {
+      if (!rel.endsWith("AndroidManifest.xml") || debugPath(rel)) continue;
+      for (const [name, type] of Object.entries(signals)) {
+        if (text.includes(name)) problems.push(`${rel}: ${name} maps to ${type}`);
+      }
+    }
+    if (problems.length) {
+      return {
+        status: "fail",
+        detail: `${joinProblems(problems)}\nAttest pass only when each type is declared in the Data safety form or the data never leaves the device.`,
+      };
+    }
+    return { status: "pass", detail: "No sensitive permission signal in the main manifest." };
+  },
+
   "ship.scan.complete": async (ctx) => {
     if (ctx.truncated) {
       return { status: "fail", detail: `Stopped after ${ctx.files.length} files. Narrow the path you scan.` };
