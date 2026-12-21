@@ -215,3 +215,26 @@ test("firefox manifest id, data collection, and remote code", async () => {
   assert.equal(status(good, "amo.data.collection"), "pass");
   assert.equal(status(good, "amo.code.remote"), "pass");
 });
+
+test("samsung target API, debuggable release, install permission, and IAP billing permission", async () => {
+  const bad = await scan(fixture("samsung-bad"), { store: "samsung" });
+  assert.deepEqual(bad.stores, ["samsung"]);
+  assert.equal(status(bad, "samsung.target.api"), "fail");
+  assert.equal(status(bad, "samsung.release.debuggable"), "fail");
+  assert.equal(status(bad, "samsung.install.packages"), "fail");
+  assert.equal(status(bad, "samsung.iap.billing-permission"), "fail");
+
+  const good = await scan(fixture("samsung-good"), { store: "samsung" });
+  assert.deepEqual(good.stores, ["samsung"]);
+  assert.equal(status(good, "samsung.target.api"), "pass");
+  assert.equal(status(good, "samsung.release.debuggable"), "pass");
+  assert.equal(status(good, "samsung.install.packages"), "pass");
+  assert.equal(status(good, "samsung.iap.billing-permission"), "pass");
+});
+
+test("a plain Android project is not detected as Samsung Galaxy Store", async () => {
+  const play = await scan(fixture("play-good"));
+  assert.deepEqual(play.detected, ["google"]);
+  const samsung = await scan(fixture("samsung-good"));
+  assert.ok(samsung.detected.includes("samsung"));
+});

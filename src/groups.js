@@ -99,6 +99,7 @@ const ORDER = {
   firefox: ["Package", "Permissions", "Privacy", "Listing"],
   apple: ["Privacy", "Review", "Accounts", "Content"],
   google: ["Release", "Permissions", "Listing"],
+  samsung: ["Release", "Permissions", "Privacy", "Listing"],
   ship: ["Scan", "Audience"],
 };
 
