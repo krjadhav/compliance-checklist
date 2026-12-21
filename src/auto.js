@@ -355,6 +355,78 @@ export const autoChecks = {
     return httpFindings(ctx, manifests.map((item) => item.dir));
   },
 
+  "cws.permissions.optional-runtime": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    for (const item of manifests) {
+      const optional = [
+        ...(item.json.optional_permissions || []),
+        ...(item.json.optional_host_permissions || []),
+      ].filter((name) => typeof name === "string");
+      if (optional.length === 0) continue;
+      const { blob } = textsUnder(ctx, item.dir, "manifest.json");
+      if (!/chrome\.permissions\.request\b/.test(blob)) {
+        problems.push(`${item.rel}: optional ${optional.join(", ")} declared and chrome.permissions.request is never called`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Optional permissions are requested at runtime, or none are declared." };
+  },
+
+  "cws.permissions.net-request": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    for (const item of manifests) {
+      const declared = [
+        ...(item.json.permissions || []),
+        ...(item.json.optional_permissions || []),
+      ];
+      if (declared.includes("webRequestBlocking")) {
+        problems.push(`${item.rel}: webRequestBlocking is policy-installed only in Manifest V3; use declarativeNetRequest rules`);
+      }
+      if (declared.includes("declarativeNetRequestFeedback")) {
+        problems.push(`${item.rel}: declarativeNetRequestFeedback is ignored for Chrome Web Store installs`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "No webRequestBlocking or declarativeNetRequestFeedback declared." };
+  },
+
+  "cws.permissions.sidepanel-offscreen": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    for (const item of manifests) {
+      const declared = [
+        ...(item.json.permissions || []),
+        ...(item.json.optional_permissions || []),
+      ];
+      const hasSidePanelPermission = declared.includes("sidePanel");
+      const hasSidePanelPage = typeof item.json.side_panel?.default_path === "string";
+      if (hasSidePanelPermission && !hasSidePanelPage) {
+        problems.push(`${item.rel}: sidePanel permission without side_panel.default_path`);
+      }
+      if (hasSidePanelPage && !hasSidePanelPermission) {
+        problems.push(`${item.rel}: side_panel.default_path without the sidePanel permission`);
+      }
+      const { blob } = textsUnder(ctx, item.dir, "manifest.json");
+      const createsDocument = /chrome\.offscreen\.createDocument\b/.test(blob);
+      if (declared.includes("offscreen") && !createsDocument) {
+        problems.push(`${item.rel}: offscreen permission declared and chrome.offscreen.createDocument is never called`);
+      }
+      if (createsDocument && !/justification\s*:\s*['"`][^'"`]{8,}['"`]/.test(blob)) {
+        problems.push(`${item.rel}: offscreen.createDocument without a justification string`);
+      }
+      if (createsDocument && !/reasons\s*:/.test(blob)) {
+        problems.push(`${item.rel}: offscreen.createDocument without reasons`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Side panel and offscreen declarations are wired to a surface, or absent." };
+  },
+
 
   "amo.manifest.valid": async (ctx) => {
     const manifests = firefoxManifests(ctx);
@@ -613,143 +685,52 @@ export const autoChecks = {
     return { status: "pass", detail: "No unrestricted explicit backup." };
   },
 
-
-  "safari.manifest.valid": async (ctx) => {
-    const manifests = chromeManifests(ctx);
-    if (manifests.length === 0) return noManifest();
+  "play.data.encryption-transit": async (ctx) => {
     const problems = [];
-    for (const item of manifests) {
-      if (![2, 3].includes(item.json.manifest_version)) {
-        problems.push(`${item.rel} declares manifest_version ${item.json.manifest_version}`);
+    const httpPattern = /http:\/\/[^\s'"<>)\\]+/g;
+    for (const [rel, text] of ctx.texts) {
+      if (debugPath(rel)) continue;
+      if (rel.endsWith("AndroidManifest.xml") && /android:usesCleartextTraffic="true"/.test(text)) {
+        problems.push(`${rel}: android:usesCleartextTraffic="true"`);
       }
-      if (!String(item.json.name || "").trim()) problems.push(`${item.rel}: name is missing`);
-      if (!String(item.json.version || "").trim()) problems.push(`${item.rel}: version is missing`);
-    }
-    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
-    return { status: "pass", detail: manifests.map((item) => item.rel).join(", ") };
-  },
-
-  "safari.manifest.files": async (ctx) => {
-    const manifests = chromeManifests(ctx);
-    if (manifests.length === 0) return noManifest();
-    const problems = [];
-    for (const item of manifests) {
-      for (const fileRel of manifestPaths(item.json)) {
-        const found = existsExact(ctx, item.dir, fileRel);
-        if (!found.ok) problems.push(`${item.rel}: ${found.reason}`);
+      if (/network[_-]?security[_-]?config/i.test(rel) && /cleartextTrafficPermitted="true"/.test(text)) {
+        problems.push(`${rel}: cleartextTrafficPermitted="true"`);
+      }
+      if (!/\.(kt|kts|java|xml|properties|json)$/.test(rel)) continue;
+      for (const match of text.matchAll(httpPattern)) {
+        const url = match[0];
+        if (/^http:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|www\.w3\.org|schemas\.android\.com|www\.apple\.com|ns\.adobe\.com)/.test(url)) continue;
+        problems.push(`${rel}:${lineOf(text, match.index)} ${url.slice(0, 80)}`);
       }
     }
     if (problems.length) return { status: "fail", detail: joinProblems(problems) };
-    return { status: "pass", detail: "Referenced files exist with matching case." };
+    return { status: "pass", detail: "No cleartext permission or plain http endpoint found." };
   },
 
-  "safari.code.remote": async (ctx) => {
-    const manifests = chromeManifests(ctx);
-    if (manifests.length === 0) return noManifest();
+  "play.data.permission-signals": async (ctx) => {
+    const signals = {
+      "android.permission.ACCESS_FINE_LOCATION": "precise location",
+      "android.permission.ACCESS_COARSE_LOCATION": "approximate location",
+      "android.permission.CAMERA": "photos and videos",
+      "android.permission.RECORD_AUDIO": "voice or sound recordings",
+      "android.permission.READ_CONTACTS": "contacts",
+      "android.permission.READ_CALENDAR": "calendar events",
+      "android.permission.BODY_SENSORS": "health and fitness info",
+    };
     const problems = [];
-    const scriptSrc = /<script\b[^>]*\bsrc\s*=\s*['"](?:https?:)?\/\/[^'"]+/gi;
-    const remoteImport = /\bimport\s*(?:[^'"]*from\s*)?\(?\s*['"]https?:\/\/[^'"]+/gi;
-    const importScripts = /importScripts\s*\(\s*['"]https?:\/\/[^'"]+/gi;
-    for (const item of manifests) {
-      const csp = JSON.stringify(item.json.content_security_policy || "");
-      if (/https?:\/\//.test(csp)) problems.push(`${item.rel}: content_security_policy allows a remote origin`);
-      for (const [rel, text] of ctx.texts) {
-        if (!under(item.dir, rel)) continue;
-        for (const match of text.matchAll(scriptSrc)) {
-          problems.push(`${rel}:${lineOf(text, match.index)} remote script ${match[0].slice(0, 120)}`);
-        }
-        for (const match of text.matchAll(remoteImport)) {
-          problems.push(`${rel}:${lineOf(text, match.index)} remote import`);
-        }
-        for (const match of text.matchAll(importScripts)) {
-          problems.push(`${rel}:${lineOf(text, match.index)} remote importScripts`);
-        }
+    for (const [rel, text] of ctx.texts) {
+      if (!rel.endsWith("AndroidManifest.xml") || debugPath(rel)) continue;
+      for (const [name, type] of Object.entries(signals)) {
+        if (text.includes(name)) problems.push(`${rel}: ${name} maps to ${type}`);
       }
     }
-    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
-    return { status: "pass", detail: "No remote script URL in the extension." };
-  },
-
-  "safari.permissions.host": async (ctx) => {
-    const manifests = chromeManifests(ctx);
-    if (manifests.length === 0) return noManifest();
-    const problems = [];
-    for (const item of manifests) {
-      const hosts = [
-        ...(item.json.host_permissions || []),
-        ...(item.json.permissions || []),
-      ];
-      for (const host of hosts) {
-        if (typeof host === "string" && BROAD_HOSTS.has(host)) {
-          problems.push(`${item.rel}: ${host} is requested up front; move it to optional_host_permissions`);
-        }
-      }
+    if (problems.length) {
+      return {
+        status: "fail",
+        detail: `${joinProblems(problems)}\nAttest pass only when each type is declared in the Data safety form or the data never leaves the device.`,
+      };
     }
-    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
-    return { status: "pass", detail: "No all-sites host pattern is requested up front." };
-  },
-
-  "safari.permissions.unused": async (ctx) => {
-    const manifests = chromeManifests(ctx);
-    if (manifests.length === 0) return noManifest();
-    const problems = [];
-    for (const item of manifests) {
-      const declared = [
-        ...(item.json.permissions || []),
-        ...(item.json.optional_permissions || []),
-      ].filter((name) => typeof name === "string" && PERMISSION_NEEDLES[name]);
-      const { blob } = textsUnder(ctx, item.dir, "manifest.json");
-      for (const name of declared) {
-        const needle = new RegExp(PERMISSION_NEEDLES[name].source.replace("chrome", "(?:chrome|browser)"));
-        if (!needle.test(blob)) {
-          problems.push(`${item.rel}: ${name} is declared and not called`);
-        }
-      }
-    }
-    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
-    return { status: "pass", detail: "Declared API permissions that this scan knows are called." };
-  },
-
-  "safari.background.nonpersistent": async (ctx) => {
-    const manifests = chromeManifests(ctx);
-    if (manifests.length === 0) return noManifest();
-    const problems = [];
-    for (const item of manifests) {
-      const bg = item.json.background || {};
-      if (bg.service_worker) continue;
-      if ((bg.page || (bg.scripts || []).length > 0) && bg.persistent !== false) {
-        problems.push(`${item.rel}: background is persistent; set persistent to false or use a service worker`);
-      }
-    }
-    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
-    return { status: "pass", detail: "Background is non-persistent, a service worker, or absent." };
-  },
-
-  "safari.native-messaging.handler": async (ctx) => {
-    const manifests = chromeManifests(ctx);
-    if (manifests.length === 0) return noManifest();
-    const declared = manifests.some((item) => (item.json.permissions || []).includes("nativeMessaging"));
-    const sends = [...ctx.texts.values()].some((text) => /sendNativeMessage/.test(text));
-    if (!declared && !sends) return { status: "pass", detail: "Native messaging is not used." };
-    const handler = [...ctx.texts.entries()].some(([rel, text]) => /SafariWebExtensionHandler/.test(text) && !rel.endsWith(".json"));
-    if (handler) return { status: "pass", detail: "A SafariWebExtensionHandler exists in the project." };
-    return { status: "fail", detail: "nativeMessaging is declared or sendNativeMessage is called, but no SafariWebExtensionHandler was found. Attest naming where the handler lives if it is outside this folder." };
-  },
-
-  "safari.manifest.metadata": async (ctx) => {
-    const manifests = chromeManifests(ctx);
-    if (manifests.length === 0) return noManifest();
-    const problems = [];
-    for (const item of manifests) {
-      const description = String(item.json.description || "").trim();
-      if (description.length < 40) {
-        problems.push(`${item.rel}: description is shorter than a sentence (${description.length} characters)`);
-      }
-      const icons = item.json.icons && typeof item.json.icons === "object" ? Object.values(item.json.icons) : [];
-      if (icons.length === 0) problems.push(`${item.rel}: icons is missing`);
-    }
-    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
-    return { status: "pass", detail: "Description and icon are present." };
+    return { status: "pass", detail: "No sensitive permission signal in the main manifest." };
   },
 
   "ship.scan.complete": async (ctx) => {

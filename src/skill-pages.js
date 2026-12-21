@@ -42,18 +42,18 @@ export const platforms = [
     look: "Read the release manifest, the Gradle build files, native libraries, and the Play Console Data safety form.",
   },
   {
-    file: "safari-web-extensions.md",
-    skill: "checking-safari-web-extensions",
-    store: "safari",
-    flag: "safari",
-    title: "Safari web extensions",
-    description: "Checks a Safari web extension and its containing app before App Store submission or Developer ID distribution. Use when the user is about to submit, publish, or upload a Safari extension, convert a Chrome or Firefox extension for Safari, or asks for a Safari extension compliance check.",
-    refuse: "Do not upload the containing app to App Store Connect or submit it for review while the verdict is BLOCKED.",
-    look: "Read manifest.json and the resources it names, the containing app and its extension handler, and the App Store Connect privacy answers and review notes. The containing app is also an App Store app, so its listing, privacy labels, and review notes must agree with this extension.",
+    file: "samsung-galaxy-store.md",
+    skill: "checking-samsung-galaxy-store",
+    store: "samsung",
+    flag: "samsung",
+    title: "Samsung Galaxy Store",
+    description: "Checks an Android app against Samsung Galaxy Store rules before upload. Use when the user is about to submit, publish, or upload to the Samsung Galaxy Store or Seller Portal, or asks for a Galaxy Store compliance check.",
+    refuse: "Do not submit the app in Seller Portal or run a Galaxy Store publish action while the verdict is BLOCKED.",
+    look: "Read the release manifest, the Gradle build files, native libraries, and the Seller Portal Data Safety and Review tabs.",
   },
 ];
 
-const UMBRELLA_DESCRIPTION = "Checks an iOS app, an Android app, a Chrome extension, a Firefox add-on, or a Safari web extension before store upload. Use when the user is about to submit, ship, publish, or upload to the App Store, Google Play, the Chrome Web Store, Firefox Add-ons, or Safari, or asks for a compliance check or pre-submit scan.";
+const UMBRELLA_DESCRIPTION = "Checks an iOS app, an Android app, a Chrome extension, or a Firefox add-on before store upload. Use when the user is about to submit, ship, publish, or upload to the App Store, Google Play, the Chrome Web Store, Firefox Add-ons, or the Samsung Galaxy Store, or asks for a compliance check or pre-submit scan.";
 
 function command(layout) {
   return layout === "pack" ? "node scripts/pre-submit.mjs" : "node bin/pre-submit.mjs";
@@ -153,7 +153,7 @@ ${links}
 
 Finish one platform before you start the next. Omit \`--store\` when the folder contains more than one kind of project and you want every detected store.
 
-A manifest with \`browser_specific_settings.gecko\` is detected as Firefox. Pass \`--store chrome\` when that package is the one you will upload to the Chrome Web Store.
+A manifest with \`browser_specific_settings.gecko\` is detected as Firefox. Pass \`--store chrome\` when that package is the one you will upload to the Chrome Web Store.\n\nAn Android project is detected as Google Play. Galaxy Store is detected only from Samsung IAP or Galaxy Store tooling markers, so pass \`--store samsung\` for a Galaxy Store upload.
 
 ${renderLoop(null, layout)}
 `;

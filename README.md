@@ -12,8 +12,8 @@ A clear result means this checklist is done. The store can still reject the subm
 | Google Play | `checking-google-play` | [checking-google-play.zip](https://github.com/krjadhav/compliance-checklist/releases/download/v0.4.1/checking-google-play.zip) |
 | Chrome Web Store | `checking-chrome-web-store` | [checking-chrome-web-store.zip](https://github.com/krjadhav/compliance-checklist/releases/download/v0.4.1/checking-chrome-web-store.zip) |
 | Firefox Add-ons | `checking-firefox-add-ons` | [checking-firefox-add-ons.zip](https://github.com/krjadhav/compliance-checklist/releases/download/v0.4.1/checking-firefox-add-ons.zip) |
-| Safari web extensions | `checking-safari-web-extensions` | [checking-safari-web-extensions.zip](https://github.com/krjadhav/compliance-checklist/releases/download/v0.4.1/checking-safari-web-extensions.zip) |
-| All platforms | `pre-submit` | [pre-submit.zip](https://github.com/krjadhav/compliance-checklist/releases/download/v0.4.1/pre-submit.zip) |
+| Samsung Galaxy Store | `checking-samsung-galaxy-store` | [checking-samsung-galaxy-store.zip](https://github.com/krjadhav/compliance-checklist/releases/download/v0.4.1/checking-samsung-galaxy-store.zip) |
+| All five | `pre-submit` | [pre-submit.zip](https://github.com/krjadhav/compliance-checklist/releases/download/v0.4.1/pre-submit.zip) |
 
 Build the same zips from a clone:
 
@@ -119,7 +119,7 @@ From a clone of this repository:
 node bin/pre-submit.mjs /path/to/app --store apple --json
 ```
 
-Use `--store google`, `--store chrome`, `--store firefox`, or `--store safari` for the other skills. `pre-submit` can omit `--store` and scan every project it recognizes in the folder. A manifest with `browser_specific_settings.gecko` is detected as Firefox, and one with `browser_specific_settings.safari` (or a `SafariWebExtensionHandler`) as Safari. Pass `--store chrome` when that same package is the Chrome upload. A Safari extension ships inside a containing app, so run the App Store skill on that app too: the safari checks cover the extension, not the whole listing.
+Use `--store google`, `--store chrome`, `--store firefox`, or `--store samsung` for the other skills. `pre-submit` can omit `--store` and scan every project it recognizes in the folder. A manifest with `browser_specific_settings.gecko` is detected as Firefox. Pass `--store chrome` when that same package is the Chrome upload. An Android project is detected as Google Play; Galaxy Store is detected only from Samsung IAP or Galaxy Store tooling markers, so pass `--store samsung` for a Galaxy Store upload.
 
 | Exit | Verdict | What happens |
 | --- | --- | --- |
