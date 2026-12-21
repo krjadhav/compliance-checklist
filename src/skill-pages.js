@@ -42,18 +42,18 @@ export const platforms = [
     look: "Read the release manifest, the Gradle build files, native libraries, and the Play Console Data safety form.",
   },
   {
-    file: "macos-notarization.md",
-    skill: "checking-macos-notarization",
-    store: "macos",
-    flag: "macos",
-    title: "macOS notarization",
-    description: "Checks a macOS app for Developer ID signing, Hardened Runtime, and notarization before direct distribution outside the Mac App Store. Use when the user is about to notarize, staple, or ship a Mac app, disk image, or installer package, or asks for a Gatekeeper or notarization compliance check.",
-    refuse: "Do not run notarytool submit, stapler staple, or publish the download while the verdict is BLOCKED.",
-    look: "Read the entitlements files, Info.plist, the Xcode project signing settings, and the release script or CI config that signs and notarizes.",
+    file: "samsung-galaxy-store.md",
+    skill: "checking-samsung-galaxy-store",
+    store: "samsung",
+    flag: "samsung",
+    title: "Samsung Galaxy Store",
+    description: "Checks an Android app against Samsung Galaxy Store rules before upload. Use when the user is about to submit, publish, or upload to the Samsung Galaxy Store or Seller Portal, or asks for a Galaxy Store compliance check.",
+    refuse: "Do not submit the app in Seller Portal or run a Galaxy Store publish action while the verdict is BLOCKED.",
+    look: "Read the release manifest, the Gradle build files, native libraries, and the Seller Portal Data Safety and Review tabs.",
   },
 ];
 
-const UMBRELLA_DESCRIPTION = "Checks an iOS app, an Android app, a Chrome extension, a Firefox add-on, or a macOS app before store upload or direct distribution. Use when the user is about to submit, ship, publish, or upload to the App Store, Google Play, the Chrome Web Store, or Firefox Add-ons, notarize a Mac app, or asks for a compliance check or pre-submit scan.";
+const UMBRELLA_DESCRIPTION = "Checks an iOS app, an Android app, a Chrome extension, or a Firefox add-on before store upload. Use when the user is about to submit, ship, publish, or upload to the App Store, Google Play, the Chrome Web Store, Firefox Add-ons, or the Samsung Galaxy Store, or asks for a compliance check or pre-submit scan.";
 
 function command(layout) {
   return layout === "pack" ? "node scripts/pre-submit.mjs" : "node bin/pre-submit.mjs";
@@ -153,7 +153,7 @@ ${links}
 
 Finish one platform before you start the next. Omit \`--store\` when the folder contains more than one kind of project and you want every detected store.
 
-A manifest with \`browser_specific_settings.gecko\` is detected as Firefox. Pass \`--store chrome\` when that package is the one you will upload to the Chrome Web Store.
+A manifest with \`browser_specific_settings.gecko\` is detected as Firefox. Pass \`--store chrome\` when that package is the one you will upload to the Chrome Web Store.\n\nAn Android project is detected as Google Play. Galaxy Store is detected only from Samsung IAP or Galaxy Store tooling markers, so pass \`--store samsung\` for a Galaxy Store upload.
 
 ${renderLoop(null, layout)}
 `;
