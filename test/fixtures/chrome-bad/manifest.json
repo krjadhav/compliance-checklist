@@ -3,7 +3,8 @@
   "name": "X",
   "description": "short",
   "version": "1.0",
-  "permissions": ["tabs", "<all_urls>"],
+  "permissions": ["tabs", "<all_urls>", "webRequestBlocking", "declarativeNetRequestFeedback", "sidePanel", "offscreen"],
+  "optional_permissions": ["geolocation"],
   "background": { "scripts": ["Background.js"] },
   "icons": { "128": "icons/missing.png" }
 }
