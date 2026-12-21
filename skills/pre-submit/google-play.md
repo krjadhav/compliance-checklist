@@ -21,6 +21,13 @@ The scanner JSON has the steps for each id. Handle each item with the status rul
 - `play.privacy.policy` blocker, agent. The privacy policy URL loads and matches the app
 - `play.ads.id` blocker, agent. Advertising ID use is declared
 - `play.families` blocker, agent. Child-directed apps meet the families rules
+- `play.data.types-purposes` blocker, agent. Every Data safety data type has a purpose and a user choice
+- `play.data.collection-vs-sharing` blocker, agent. Collected and shared are answered as Play defines them
+- `play.data.encryption-transit` warning, auto, overridable. Collected data is encrypted in transit
+- `play.data.permission-signals` warning, auto, overridable. Sensitive permissions are mapped to Data safety types
+- `play.data.deletion-request` blocker, human. The deletion-request answer matches a working path
+- `play.data.sdk-third-party` blocker, agent. SDK data collection is declared as the app's own
+- `play.data.families-interplay` blocker, agent. Children's data practices meet the families limits
 
 ## Listing
 

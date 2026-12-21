@@ -41,6 +41,9 @@ test("a clean extension passes the automatic checks and stays blocked on open it
   assert.equal(status(report, "cws.mv3.remote-code"), "pass");
   assert.equal(status(report, "cws.permissions.unused"), "pass");
   assert.equal(status(report, "cws.metadata.listing"), "pass");
+  assert.equal(status(report, "cws.permissions.optional-runtime"), "pass");
+  assert.equal(status(report, "cws.permissions.net-request"), "pass");
+  assert.equal(status(report, "cws.permissions.sidepanel-offscreen"), "pass");
   assert.equal(report.verdict, "BLOCKED");
   assert.ok(report.counts.open > 0);
 });
@@ -56,6 +59,12 @@ test("a broken extension fails the store rules the code can see", async () => {
   assert.equal(status(report, "cws.permissions.broad-host"), "fail");
   assert.equal(status(report, "cws.metadata.listing"), "fail");
   assert.equal(status(report, "cws.code.obfuscated"), "fail");
+  assert.equal(status(report, "cws.permissions.optional-runtime"), "fail");
+  assert.match(report.items.find((item) => item.id === "cws.permissions.optional-runtime").detail, /geolocation/);
+  assert.equal(status(report, "cws.permissions.net-request"), "fail");
+  assert.match(report.items.find((item) => item.id === "cws.permissions.net-request").detail, /webRequestBlocking/);
+  assert.equal(status(report, "cws.permissions.sidepanel-offscreen"), "fail");
+  assert.match(report.items.find((item) => item.id === "cws.permissions.sidepanel-offscreen").detail, /side_panel\.default_path/);
   assert.equal(report.verdict, "BLOCKED");
 });
 
@@ -126,6 +135,10 @@ test("play target API, debuggable release, billing, and abi", async () => {
   assert.equal(status(bad, "play.permissions.restricted"), "fail");
   assert.equal(status(bad, "play.billing.library"), "fail");
   assert.equal(status(bad, "play.backup.sensitive"), "fail");
+  assert.equal(status(bad, "play.data.encryption-transit"), "fail");
+  assert.match(bad.items.find((item) => item.id === "play.data.encryption-transit").detail, /usesCleartextTraffic/);
+  assert.equal(status(bad, "play.data.permission-signals"), "fail");
+  assert.match(bad.items.find((item) => item.id === "play.data.permission-signals").detail, /precise location/);
 
   const good = await scan(fixture("play-good"));
   assert.equal(status(good, "play.target.api"), "pass");
@@ -134,6 +147,8 @@ test("play target API, debuggable release, billing, and abi", async () => {
   assert.equal(status(good, "play.permissions.restricted"), "pass");
   assert.equal(status(good, "play.billing.library"), "pass");
   assert.equal(status(good, "play.backup.sensitive"), "pass");
+  assert.equal(status(good, "play.data.encryption-transit"), "pass");
+  assert.equal(status(good, "play.data.permission-signals"), "pass");
 });
 
 test("a secret is reported without its full value", async () => {
@@ -201,27 +216,25 @@ test("firefox manifest id, data collection, and remote code", async () => {
   assert.equal(status(good, "amo.code.remote"), "pass");
 });
 
-test("amazon target API, version, GMS dependence, 64-bit pairing, and legacy manifest tag", async () => {
-  const bad = await scan(fixture("amazon-bad"), { store: "amazon" });
-  assert.deepEqual(bad.stores, ["amazon"]);
-  assert.equal(status(bad, "amazon.target.api"), "fail");
-  assert.equal(status(bad, "amazon.version.declared"), "fail");
-  assert.equal(status(bad, "amazon.gms.dependence"), "fail");
-  assert.equal(status(bad, "amazon.native.64bit"), "fail");
-  assert.equal(status(bad, "amazon.manifest.legacy"), "fail");
+test("samsung target API, debuggable release, install permission, and IAP billing permission", async () => {
+  const bad = await scan(fixture("samsung-bad"), { store: "samsung" });
+  assert.deepEqual(bad.stores, ["samsung"]);
+  assert.equal(status(bad, "samsung.target.api"), "fail");
+  assert.equal(status(bad, "samsung.release.debuggable"), "fail");
+  assert.equal(status(bad, "samsung.install.packages"), "fail");
+  assert.equal(status(bad, "samsung.iap.billing-permission"), "fail");
 
-  const good = await scan(fixture("amazon-good"), { store: "amazon" });
-  assert.deepEqual(good.stores, ["amazon"]);
-  assert.equal(status(good, "amazon.target.api"), "pass");
-  assert.equal(status(good, "amazon.version.declared"), "pass");
-  assert.equal(status(good, "amazon.gms.dependence"), "pass");
-  assert.equal(status(good, "amazon.native.64bit"), "pass");
-  assert.equal(status(good, "amazon.manifest.legacy"), "pass");
+  const good = await scan(fixture("samsung-good"), { store: "samsung" });
+  assert.deepEqual(good.stores, ["samsung"]);
+  assert.equal(status(good, "samsung.target.api"), "pass");
+  assert.equal(status(good, "samsung.release.debuggable"), "pass");
+  assert.equal(status(good, "samsung.install.packages"), "pass");
+  assert.equal(status(good, "samsung.iap.billing-permission"), "pass");
 });
 
-test("a plain Android project is not detected as Amazon Appstore", async () => {
+test("a plain Android project is not detected as Samsung Galaxy Store", async () => {
   const play = await scan(fixture("play-good"));
   assert.deepEqual(play.detected, ["google"]);
-  const amazon = await scan(fixture("amazon-good"));
-  assert.ok(amazon.detected.includes("amazon"));
+  const samsung = await scan(fixture("samsung-good"));
+  assert.ok(samsung.detected.includes("samsung"));
 });

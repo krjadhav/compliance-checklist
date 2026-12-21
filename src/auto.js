@@ -353,6 +353,78 @@ export const autoChecks = {
     return httpFindings(ctx, manifests.map((item) => item.dir));
   },
 
+  "cws.permissions.optional-runtime": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    for (const item of manifests) {
+      const optional = [
+        ...(item.json.optional_permissions || []),
+        ...(item.json.optional_host_permissions || []),
+      ].filter((name) => typeof name === "string");
+      if (optional.length === 0) continue;
+      const { blob } = textsUnder(ctx, item.dir, "manifest.json");
+      if (!/chrome\.permissions\.request\b/.test(blob)) {
+        problems.push(`${item.rel}: optional ${optional.join(", ")} declared and chrome.permissions.request is never called`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Optional permissions are requested at runtime, or none are declared." };
+  },
+
+  "cws.permissions.net-request": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    for (const item of manifests) {
+      const declared = [
+        ...(item.json.permissions || []),
+        ...(item.json.optional_permissions || []),
+      ];
+      if (declared.includes("webRequestBlocking")) {
+        problems.push(`${item.rel}: webRequestBlocking is policy-installed only in Manifest V3; use declarativeNetRequest rules`);
+      }
+      if (declared.includes("declarativeNetRequestFeedback")) {
+        problems.push(`${item.rel}: declarativeNetRequestFeedback is ignored for Chrome Web Store installs`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "No webRequestBlocking or declarativeNetRequestFeedback declared." };
+  },
+
+  "cws.permissions.sidepanel-offscreen": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    for (const item of manifests) {
+      const declared = [
+        ...(item.json.permissions || []),
+        ...(item.json.optional_permissions || []),
+      ];
+      const hasSidePanelPermission = declared.includes("sidePanel");
+      const hasSidePanelPage = typeof item.json.side_panel?.default_path === "string";
+      if (hasSidePanelPermission && !hasSidePanelPage) {
+        problems.push(`${item.rel}: sidePanel permission without side_panel.default_path`);
+      }
+      if (hasSidePanelPage && !hasSidePanelPermission) {
+        problems.push(`${item.rel}: side_panel.default_path without the sidePanel permission`);
+      }
+      const { blob } = textsUnder(ctx, item.dir, "manifest.json");
+      const createsDocument = /chrome\.offscreen\.createDocument\b/.test(blob);
+      if (declared.includes("offscreen") && !createsDocument) {
+        problems.push(`${item.rel}: offscreen permission declared and chrome.offscreen.createDocument is never called`);
+      }
+      if (createsDocument && !/justification\s*:\s*['"`][^'"`]{8,}['"`]/.test(blob)) {
+        problems.push(`${item.rel}: offscreen.createDocument without a justification string`);
+      }
+      if (createsDocument && !/reasons\s*:/.test(blob)) {
+        problems.push(`${item.rel}: offscreen.createDocument without reasons`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Side panel and offscreen declarations are wired to a surface, or absent." };
+  },
+
 
   "amo.manifest.valid": async (ctx) => {
     const manifests = firefoxManifests(ctx);
@@ -611,96 +683,52 @@ export const autoChecks = {
     return { status: "pass", detail: "No unrestricted explicit backup." };
   },
 
-  "amazon.target.api": async (ctx) => {
-    const values = [];
-    for (const [rel, text] of ctx.texts) {
-      if (debugPath(rel)) continue;
-      if (!/gradle|xml|kts|properties/.test(rel)) continue;
-      for (const match of text.matchAll(/targetSdk(?:Version)?\s*=?\s*(\d+)/g)) {
-        values.push({ rel, value: Number(match[1]), line: lineOf(text, match.index) });
-      }
-      for (const match of text.matchAll(/android:targetSdkVersion="(\d+)"/g)) {
-        values.push({ rel, value: Number(match[1]), line: lineOf(text, match.index) });
-      }
-    }
-    if (values.length === 0) {
-      return {
-        status: "fail",
-        detail: "No numeric targetSdk or targetSdkVersion. Fire OS 16 needs API 36; older Fire OS versions need less.",
-      };
-    }
-    const low = values.filter((item) => item.value < 36);
-    if (low.length) {
-      return {
-        status: "fail",
-        detail: `${low.map((item) => `${item.rel}:${item.line} targets API ${item.value}`).join("\n")}\nFire OS 16 needs API 36, Fire OS 14 needs API 34, Fire OS 8 needs API 30, Fire OS 7 needs API 28, Fire OS 6 needs API 25. Attest pass only when this binary targets Fire OS versions whose minimum it meets.`,
-      };
-    }
-    return { status: "pass", detail: `targetSdk ${Math.min(...values.map((item) => item.value))} or higher.` };
-  },
-
-  "amazon.version.declared": async (ctx) => {
-    let versionName = "";
-    let versionCode = false;
-    for (const [rel, text] of ctx.texts) {
-      if (debugPath(rel)) continue;
-      if (!/gradle|xml|kts|properties/.test(rel)) continue;
-      const nameMatch = text.match(/android:versionName="([^"]*)"/) || text.match(/versionName\s*=?\s*"([^"]*)"/);
-      if (nameMatch && !versionName) versionName = nameMatch[1];
-      if (/android:versionCode="\d+"/.test(text) || /versionCode\s*=?\s*\d+/.test(text)) versionCode = true;
-    }
+  "play.data.encryption-transit": async (ctx) => {
     const problems = [];
-    if (!versionName) problems.push("No versionName declared in the manifest or Gradle files.");
-    else if (versionName.length >= 50) problems.push(`versionName is ${versionName.length} characters; the Appstore needs fewer than 50.`);
-    if (!versionCode) problems.push("No numeric versionCode declared in the manifest or Gradle files.");
-    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
-    return { status: "pass", detail: `versionName "${versionName}" and a versionCode are declared.` };
-  },
-
-  "amazon.gms.dependence": async (ctx) => {
-    const problems = [];
-    const patterns = [
-      { name: "Play Billing dependency", re: /com\.android\.billingclient:billing/ },
-      { name: "Google Play services dependency", re: /com\.google\.android\.gms:/ },
-      { name: "Google Play services meta-data", re: /com\.google\.android\.gms\.version/ },
-    ];
+    const httpPattern = /http:\/\/[^\s'"<>)\\]+/g;
     for (const [rel, text] of ctx.texts) {
       if (debugPath(rel)) continue;
-      if (!/gradle|kts|xml|properties/.test(rel)) continue;
-      for (const pattern of patterns) {
-        const match = pattern.re.exec(text);
-        if (match) problems.push(`${rel}:${lineOf(text, match.index)} ${pattern.name}`);
+      if (rel.endsWith("AndroidManifest.xml") && /android:usesCleartextTraffic="true"/.test(text)) {
+        problems.push(`${rel}: android:usesCleartextTraffic="true"`);
+      }
+      if (/network[_-]?security[_-]?config/i.test(rel) && /cleartextTrafficPermitted="true"/.test(text)) {
+        problems.push(`${rel}: cleartextTrafficPermitted="true"`);
+      }
+      if (!/\.(kt|kts|java|xml|properties|json)$/.test(rel)) continue;
+      for (const match of text.matchAll(httpPattern)) {
+        const url = match[0];
+        if (/^http:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|www\.w3\.org|schemas\.android\.com|www\.apple\.com|ns\.adobe\.com)/.test(url)) continue;
+        problems.push(`${rel}:${lineOf(text, match.index)} ${url.slice(0, 80)}`);
       }
     }
     if (problems.length) return { status: "fail", detail: joinProblems(problems) };
-    return { status: "pass", detail: "No Play Billing or Google Play services dependency found." };
+    return { status: "pass", detail: "No cleartext permission or plain http endpoint found." };
   },
 
-  "amazon.native.64bit": async (ctx) => {
-    const so = ctx.files.filter((file) => file.name.endsWith(".so"));
-    if (so.length === 0) return { status: "pass", detail: "No native libraries." };
-    const namesIn = (abi) => new Set(
-      so.filter((file) => file.rel.split("/").includes(abi)).map((file) => file.name),
-    );
-    const arm64 = namesIn("arm64-v8a");
-    const problems = [];
-    for (const abi of ["armeabi-v7a", "armeabi"]) {
-      for (const name of namesIn(abi)) {
-        if (!arm64.has(name)) problems.push(`${name} has a ${abi} build and no arm64-v8a build`);
-      }
-    }
-    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
-    return { status: "pass", detail: "Every 32-bit native library has an arm64-v8a counterpart." };
-  },
-
-  "amazon.manifest.legacy": async (ctx) => {
+  "play.data.permission-signals": async (ctx) => {
+    const signals = {
+      "android.permission.ACCESS_FINE_LOCATION": "precise location",
+      "android.permission.ACCESS_COARSE_LOCATION": "approximate location",
+      "android.permission.CAMERA": "photos and videos",
+      "android.permission.RECORD_AUDIO": "voice or sound recordings",
+      "android.permission.READ_CONTACTS": "contacts",
+      "android.permission.READ_CALENDAR": "calendar events",
+      "android.permission.BODY_SENSORS": "health and fitness info",
+    };
     const problems = [];
     for (const [rel, text] of ctx.texts) {
       if (!rel.endsWith("AndroidManifest.xml") || debugPath(rel)) continue;
-      if (text.includes("<uses-amzn-sdk")) problems.push(`${rel}: uses-amzn-sdk`);
+      for (const [name, type] of Object.entries(signals)) {
+        if (text.includes(name)) problems.push(`${rel}: ${name} maps to ${type}`);
+      }
     }
-    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
-    return { status: "pass", detail: "No legacy uses-amzn-sdk tag." };
+    if (problems.length) {
+      return {
+        status: "fail",
+        detail: `${joinProblems(problems)}\nAttest pass only when each type is declared in the Data safety form or the data never leaves the device.`,
+      };
+    }
+    return { status: "pass", detail: "No sensitive permission signal in the main manifest." };
   },
 
   "ship.scan.complete": async (ctx) => {
