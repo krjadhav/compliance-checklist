@@ -29,7 +29,7 @@ Run this from the repository root. Node 20 or newer is required.
 node bin/pre-submit.mjs <project> --store google --json
 ```
 
-`<project>` is the folder that holds the Xcode project, the Android app, or the extension.
+`<project>` is the folder that holds the Xcode project, the Android app, the extension, or the VS Code extension package.json.
 
 - Exit 0 and `"verdict": "CLEAR"` means this checklist is done. The store can still reject the submission. Show the warnings, then upload only if the user still wants to.
 - Exit 1 and `"verdict": "BLOCKED"` means do not upload.

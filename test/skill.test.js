@@ -45,7 +45,7 @@ test("each platform skill lists only that store", () => {
   for (const platform of platforms) {
     assert.match(umbrella, new RegExp(`\\(${platform.file}\\)`));
     const page = files.get(`skills/${platform.skill}/SKILL.md`);
-    const prefixFor = { chrome: "cws.", firefox: "amo.", apple: "apple.", google: "play." };
+    const prefixFor = { chrome: "cws.", firefox: "amo.", apple: "apple.", google: "play.", vscode: "vscode." };
     assert.match(page, new RegExp(prefixFor[platform.store].replace(".", "\\.")));
     assert.match(page, /ship\.scan\.complete/);
     for (const other of platforms) {

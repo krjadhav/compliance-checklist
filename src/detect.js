@@ -32,6 +32,10 @@ export function detectStores(ctx) {
       stores.add("google");
     }
     if (rel.endsWith("AndroidManifest.xml")) stores.add("google");
+    if (path.posix.basename(rel) === "package.json") {
+      const json = parseJson(text);
+      if (typeof json?.engines?.vscode === "string") stores.add("vscode");
+    }
   }
   return [...stores].sort();
 }

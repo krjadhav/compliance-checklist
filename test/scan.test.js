@@ -200,3 +200,21 @@ test("firefox manifest id, data collection, and remote code", async () => {
   assert.equal(status(good, "amo.data.collection"), "pass");
   assert.equal(status(good, "amo.code.remote"), "pass");
 });
+
+test("vscode manifest, listing, and packaging checks", async () => {
+  const bad = await scan(fixture("vscode-bad"));
+  assert.deepEqual(bad.stores, ["vscode"]);
+  for (const id of [
+    "vscode.manifest.required", "vscode.manifest.entry", "vscode.api.proposed",
+    "vscode.package.vscodeignore", "vscode.listing.metadata", "vscode.listing.icon",
+    "vscode.listing.readme", "vscode.listing.repository", "vscode.trust.capabilities",
+  ]) assert.equal(status(bad, id), "fail", id);
+
+  const good = await scan(fixture("vscode-good"));
+  assert.deepEqual(good.stores, ["vscode"]);
+  for (const id of [
+    "vscode.manifest.required", "vscode.manifest.entry", "vscode.api.proposed",
+    "vscode.package.vscodeignore", "vscode.listing.metadata", "vscode.listing.icon",
+    "vscode.listing.readme", "vscode.listing.repository", "vscode.trust.capabilities",
+  ]) assert.equal(status(good, id), "pass", id);
+});

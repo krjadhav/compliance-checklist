@@ -1,0 +1,41 @@
+{
+  "name": "receipt-clip",
+  "displayName": "Receipt Clip",
+  "description": "Clip receipt totals from Markdown notes into a local export list.",
+  "version": "1.2.3",
+  "publisher": "example-publisher",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "receipts",
+    "markdown"
+  ],
+  "icon": "images/icon.png",
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "onCommand:receiptClip.clip"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "receiptClip.clip",
+        "title": "Clip Receipt"
+      }
+    ]
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/example/receipt-clip.git"
+  },
+  "license": "SEE LICENSE IN LICENSE",
+  "pricing": "Free"
+}
