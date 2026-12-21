@@ -170,6 +170,58 @@ function noManifest() {
   return { status: "fail", detail: "No manifest.json with a numeric manifest_version." };
 }
 
+
+function wpMainFiles(ctx) {
+  const found = [];
+  for (const [rel, text] of ctx.texts) {
+    if (!rel.endsWith(".php")) continue;
+    const header = {};
+    for (const line of text.slice(0, 8192).split("\n")) {
+      const match = line.match(/^\s*\*?\s*([A-Za-z][A-Za-z ]*?)\s*:\s*(.+?)\s*$/);
+      if (match && !(match[1].trim() in header)) header[match[1].trim()] = match[2].trim();
+    }
+    if (!header["Plugin Name"]) continue;
+    found.push({ rel, dir: path.posix.dirname(rel) === "." ? "" : path.posix.dirname(rel), header, text });
+  }
+  found.sort((a, b) => a.rel.split("/").length - b.rel.split("/").length || a.rel.localeCompare(b.rel));
+  return found;
+}
+
+function wpReadme(ctx, main) {
+  const rel = main.dir ? `${main.dir}/readme.txt` : "readme.txt";
+  const text = ctx.texts.get(rel);
+  if (text == null) return null;
+  const title = text.match(/^===\s*(.+?)\s*===/m)?.[1] || "";
+  const fields = {};
+  let shortDescription = "";
+  let inHeader = true;
+  for (const line of text.split("\n")) {
+    if (/^==\s/.test(line)) break;
+    const match = line.match(/^([A-Za-z][A-Za-z ]*?)\s*:\s*(.+?)\s*$/);
+    if (inHeader && match && !line.startsWith("===")) {
+      fields[match[1].trim()] = match[2].trim();
+      continue;
+    }
+    if (inHeader && line.trim() && !line.startsWith("===")) {
+      shortDescription = line.trim();
+      inHeader = false;
+    }
+  }
+  return { rel, text, title, fields, shortDescription };
+}
+
+function noWordpress() {
+  return { status: "fail", detail: "No PHP file with a Plugin Name header." };
+}
+
+function normalizeLicense(value) {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, "");
+}
+
+// Recognized GPL-compatible families; anything else is overridable by
+// attestation naming the compatible license (see catalog pass text).
+const GPL_COMPATIBLE = /\b(gplv?[0-9]?|lgpl|agpl|mit|apache|bsd|mpl|mozilla public|isc|unlicense|cc0|epl|eupl|zlib)\b/i;
+
 export const autoChecks = {
   "cws.manifest.valid": async (ctx) => {
     const manifests = chromeManifests(ctx);
@@ -609,6 +661,178 @@ export const autoChecks = {
     }
     if (problems.length) return { status: "fail", detail: joinProblems(problems) };
     return { status: "pass", detail: "No unrestricted explicit backup." };
+  },
+
+
+  "wp.header.required": async (ctx) => {
+    const mains = wpMainFiles(ctx);
+    if (mains.length === 0) return noWordpress();
+    const problems = [];
+    if (mains.length > 1) {
+      problems.push(`Plugin Name header in ${mains.length} files: ${mains.map((item) => item.rel).join(", ")}`);
+    }
+    for (const item of mains) {
+      for (const field of ["Plugin Name", "Description", "Version", "Author", "License"]) {
+        if (!item.header[field]) problems.push(`${item.rel}: header ${field} is missing`);
+      }
+      if (item.header.Description && item.header.Description.length >= 140) {
+        problems.push(`${item.rel}: Description is ${item.header.Description.length} characters, keep it under 140`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: mains.map((item) => `${item.rel} (${item.header["Plugin Name"]})`).join(", ") };
+  },
+
+  "wp.header.compatibility": async (ctx) => {
+    const mains = wpMainFiles(ctx);
+    if (mains.length === 0) return noWordpress();
+    const problems = [];
+    for (const item of mains) {
+      for (const field of ["Requires at least", "Requires PHP"]) {
+        const value = item.header[field] || "";
+        if (!/^\d+(\.\d+){0,2}$/.test(value)) {
+          problems.push(`${item.rel}: ${field} must be numbers only, got ${JSON.stringify(value || null)}`);
+        }
+      }
+      const slug = path.posix.basename(item.rel, ".php");
+      if (!item.header["Text Domain"]) problems.push(`${item.rel}: Text Domain is missing`);
+      else if (item.header["Text Domain"] !== slug) {
+        problems.push(`${item.rel}: Text Domain ${item.header["Text Domain"]} does not match the main file name ${slug}`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Compatibility headers are numeric and the text domain matches." };
+  },
+
+  "wp.readme.fields": async (ctx) => {
+    const mains = wpMainFiles(ctx);
+    if (mains.length === 0) return noWordpress();
+    const problems = [];
+    for (const item of mains) {
+      const readme = wpReadme(ctx, item);
+      if (!readme) {
+        problems.push(`${item.rel}: readme.txt is missing beside the main file`);
+        continue;
+      }
+      const { fields, title, shortDescription } = readme;
+      if (!title) problems.push("readme.txt: === Plugin Name === title is missing");
+      if (!fields.Contributors) problems.push("readme.txt: Contributors is missing");
+      const tags = (fields.Tags || "").split(",").map((tag) => tag.trim()).filter(Boolean);
+      if (tags.length < 1 || tags.length > 5) problems.push(`readme.txt: ${tags.length} tags, use 1 to 5`);
+      if (!/^\d+(\.\d+){0,2}$/.test(fields["Tested up to"] || "")) {
+        problems.push(`readme.txt: Tested up to must be numbers only, got ${JSON.stringify(fields["Tested up to"] || null)}`);
+      }
+      if (!/^\d+(\.\d+)*$/.test(fields["Stable tag"] || "")) {
+        problems.push(`readme.txt: Stable tag must be a numeric version, got ${JSON.stringify(fields["Stable tag"] || null)}`);
+      }
+      if (!fields.License) problems.push("readme.txt: License is missing");
+      if (!shortDescription) problems.push("readme.txt: short description is missing");
+      else if (shortDescription.length > 150) {
+        problems.push(`readme.txt: short description is ${shortDescription.length} characters, keep it within 150`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "readme.txt header fields validate." };
+  },
+
+  "wp.version.match": async (ctx) => {
+    const mains = wpMainFiles(ctx);
+    if (mains.length === 0) return noWordpress();
+    const problems = [];
+    for (const item of mains) {
+      const readme = wpReadme(ctx, item);
+      const stable = readme?.fields["Stable tag"] || "";
+      const version = item.header.Version || "";
+      if (stable.toLowerCase() === "trunk") problems.push("readme.txt: Stable tag: trunk is prohibited for new plugins");
+      else if (!stable) problems.push("readme.txt: Stable tag is missing");
+      else if (version && stable !== version) {
+        problems.push(`readme.txt Stable tag ${stable} does not match the Version header ${version}`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Stable tag matches the plugin version." };
+  },
+
+  "wp.license.gpl": async (ctx) => {
+    const mains = wpMainFiles(ctx);
+    if (mains.length === 0) return noWordpress();
+    const problems = [];
+    for (const item of mains) {
+      const headerLicense = item.header.License || "";
+      const readmeLicense = wpReadme(ctx, item)?.fields.License || "";
+      if (!headerLicense) problems.push(`${item.rel}: License header is missing`);
+      if (!readmeLicense) problems.push("readme.txt: License is missing");
+      if (headerLicense && readmeLicense && normalizeLicense(headerLicense) !== normalizeLicense(readmeLicense)) {
+        problems.push(`License differs: header ${JSON.stringify(headerLicense)} vs readme ${JSON.stringify(readmeLicense)}`);
+      }
+      for (const license of [headerLicense, readmeLicense]) {
+        if (license && !GPL_COMPATIBLE.test(license)) {
+          problems.push(`License ${JSON.stringify(license)} is not a recognized GPL-compatible license`);
+        }
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "One GPL-compatible license is declared in header and readme." };
+  },
+
+  "wp.readme.sections": async (ctx) => {
+    const mains = wpMainFiles(ctx);
+    if (mains.length === 0) return noWordpress();
+    const problems = [];
+    for (const item of mains) {
+      const readme = wpReadme(ctx, item);
+      if (!readme) {
+        problems.push(`${item.rel}: readme.txt is missing beside the main file`);
+        continue;
+      }
+      if (!/^==\s*Description\s*==/im.test(readme.text)) problems.push("readme.txt: == Description == section is missing");
+      const changelog = readme.text.match(/^==\s*Changelog\s*==([\s\S]*)$/im);
+      if (!changelog) problems.push("readme.txt: == Changelog == section is missing");
+      else if (item.header.Version && !changelog[1].includes(item.header.Version)) {
+        problems.push(`readme.txt: changelog has no entry for version ${item.header.Version}`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Readme describes the plugin and changelogs this version." };
+  },
+
+  "wp.code.remote-assets": async (ctx) => {
+    const mains = wpMainFiles(ctx);
+    if (mains.length === 0) return noWordpress();
+    const problems = [];
+    const enqueueRemote = /wp_(?:enqueue|register)_(?:script|style)\s*\([^)]*['"]https?:\/\//g;
+    const tagRemote = /<(?:script|link)\b[^>]*(?:src|href)\s*=\s*['"]https?:\/\//gi;
+    for (const item of mains) {
+      for (const [rel, text] of ctx.texts) {
+        if (!under(item.dir, rel) || !/\.(php|html?)$/.test(rel)) continue;
+        for (const match of text.matchAll(enqueueRemote)) {
+          problems.push(`${rel}:${lineOf(text, match.index)} remote asset enqueued`);
+        }
+        for (const match of text.matchAll(tagRemote)) {
+          problems.push(`${rel}:${lineOf(text, match.index)} remote script or style tag`);
+        }
+        if (/ALLOW_UNFILTERED_UPLOADS/.test(text)) {
+          problems.push(`${rel}: ALLOW_UNFILTERED_UPLOADS is not allowed`);
+        }
+      }
+      for (const file of ctx.files) {
+        if (under(item.dir, file.rel) && /^jquery([-.].*)?\.js$/i.test(file.name)) {
+          problems.push(`${file.rel}: bundled jQuery; use the copy WordPress includes`);
+        }
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "No remote assets, unfiltered uploads, or bundled jQuery." };
+  },
+
+  "wp.code.direct-access": async (ctx) => {
+    const mains = wpMainFiles(ctx);
+    if (mains.length === 0) return noWordpress();
+    const problems = mains
+      .filter((item) => !/defined\s*\(\s*['"]ABSPATH['"]\s*\)/.test(item.text))
+      .map((item) => `${item.rel}: no ABSPATH direct-access guard`);
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "The main file guards against direct access." };
   },
 
   "ship.scan.complete": async (ctx) => {

@@ -200,3 +200,21 @@ test("firefox manifest id, data collection, and remote code", async () => {
   assert.equal(status(good, "amo.data.collection"), "pass");
   assert.equal(status(good, "amo.code.remote"), "pass");
 });
+
+test("wordpress header, readme, license, and code checks", async () => {
+  const bad = await scan(fixture("wordpress-bad"));
+  assert.deepEqual(bad.stores, ["wordpress"]);
+  for (const id of [
+    "wp.header.required", "wp.header.compatibility", "wp.readme.fields",
+    "wp.version.match", "wp.license.gpl", "wp.readme.sections",
+    "wp.code.remote-assets", "wp.code.direct-access",
+  ]) assert.equal(status(bad, id), "fail", id);
+
+  const good = await scan(fixture("wordpress-good"));
+  assert.deepEqual(good.stores, ["wordpress"]);
+  for (const id of [
+    "wp.header.required", "wp.header.compatibility", "wp.readme.fields",
+    "wp.version.match", "wp.license.gpl", "wp.readme.sections",
+    "wp.code.remote-assets", "wp.code.direct-access",
+  ]) assert.equal(status(good, id), "pass", id);
+});

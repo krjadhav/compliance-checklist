@@ -24,7 +24,7 @@ const TEXT_EXT = new Set([
   ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".json", ".html", ".htm",
   ".css", ".xml", ".plist", ".swift", ".m", ".mm", ".h", ".kt", ".kts",
   ".java", ".gradle", ".entitlements", ".storyboard", ".strings", ".txt",
-  ".vue", ".svelte", ".dart", ".yaml", ".yml", ".properties", ".pro", ".xcprivacy",
+  ".vue", ".svelte", ".dart", ".yaml", ".yml", ".properties", ".pro", ".xcprivacy", ".php",
 ]);
 
 const MAX_FILES = 8000;

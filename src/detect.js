@@ -32,6 +32,7 @@ export function detectStores(ctx) {
       stores.add("google");
     }
     if (rel.endsWith("AndroidManifest.xml")) stores.add("google");
+    if (rel.endsWith(".php") && /^\s*\*?\s*Plugin Name\s*:/m.test(text)) stores.add("wordpress");
   }
   return [...stores].sort();
 }

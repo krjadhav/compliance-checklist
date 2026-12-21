@@ -41,9 +41,19 @@ export const platforms = [
     refuse: "Do not publish a Gradle artifact, upload to the Play Console, or run eas submit while the verdict is BLOCKED.",
     look: "Read the release manifest, the Gradle build files, native libraries, and the Play Console Data safety form.",
   },
+  {
+    file: "wordpress-plugins.md",
+    skill: "checking-wordpress-plugins",
+    store: "wordpress",
+    flag: "wordpress",
+    title: "WordPress.org Plugins",
+    description: "Checks a WordPress plugin against WordPress.org Plugin Directory guidelines before submission. Use when the user is about to submit, publish, or release a plugin to WordPress.org, or asks for a WordPress plugin compliance check.",
+    refuse: "Do not submit the plugin zip to WordPress.org or commit a release to its SVN repository while the verdict is BLOCKED.",
+    look: "Read the main plugin file header, readme.txt, and any code that contacts external servers.",
+  },
 ];
 
-const UMBRELLA_DESCRIPTION = "Checks an iOS app, an Android app, a Chrome extension, or a Firefox add-on before store upload. Use when the user is about to submit, ship, publish, or upload to the App Store, Google Play, the Chrome Web Store, or Firefox Add-ons, or asks for a compliance check or pre-submit scan.";
+const UMBRELLA_DESCRIPTION = "Checks an iOS app, an Android app, a Chrome extension, a Firefox add-on, or a WordPress plugin before store upload. Use when the user is about to submit, ship, publish, or upload to the App Store, Google Play, the Chrome Web Store, Firefox Add-ons, or WordPress.org, or asks for a compliance check or pre-submit scan.";
 
 function command(layout) {
   return layout === "pack" ? "node scripts/pre-submit.mjs" : "node bin/pre-submit.mjs";
@@ -74,7 +84,7 @@ Run this from ${where(layout)}. Node 20 or newer is required.
 ${bin} <project>${storeFlag} --json
 \`\`\`
 
-\`<project>\` is the folder that holds the Xcode project, the Android app, or the extension.
+\`<project>\` is the folder that holds the Xcode project, the Android app, the extension, or the WordPress plugin main file.
 
 - Exit 0 and \`"verdict": "CLEAR"\` means this checklist is done. The store can still reject the submission. Show the warnings, then upload only if the user still wants to.
 - Exit 1 and \`"verdict": "BLOCKED"\` means do not upload.
@@ -143,7 +153,7 @@ ${links}
 
 Finish one platform before you start the next. Omit \`--store\` when the folder contains more than one kind of project and you want every detected store.
 
-A manifest with \`browser_specific_settings.gecko\` is detected as Firefox. Pass \`--store chrome\` when that package is the one you will upload to the Chrome Web Store.
+A manifest with \`browser_specific_settings.gecko\` is detected as Firefox. Pass \`--store chrome\` when that package is the one you will upload to the Chrome Web Store. A PHP file with a \`Plugin Name:\` header is detected as a WordPress plugin.
 
 ${renderLoop(null, layout)}
 `;
