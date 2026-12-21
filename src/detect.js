@@ -18,11 +18,15 @@ export function detectStores(ctx) {
       const json = parseJson(text);
       if (json && typeof json.manifest_version === "number") {
         const gecko = json.browser_specific_settings?.gecko || json.applications?.gecko;
-        if (gecko) stores.add("firefox");
+        const safari = json.browser_specific_settings?.safari;
+        if (safari) stores.add("safari");
+        else if (gecko) stores.add("firefox");
         else stores.add("chrome");
       }
     }
-    if (rel.endsWith("Info.plist") && text.includes("<key>CFBundleIdentifier</key>")) stores.add("apple");
+    if (rel.endsWith("Info.plist") && text.includes("com.apple.Safari.web-extension")) stores.add("safari");
+    else if (rel.endsWith("Info.plist") && text.includes("<key>CFBundleIdentifier</key>")) stores.add("apple");
+    if (/SafariWebExtensionHandler/.test(text)) stores.add("safari");
     if (rel.endsWith("app.json")) {
       const json = parseJson(text);
       if (json?.expo?.ios || json?.ios) stores.add("apple");

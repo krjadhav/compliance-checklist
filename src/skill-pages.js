@@ -41,9 +41,19 @@ export const platforms = [
     refuse: "Do not publish a Gradle artifact, upload to the Play Console, or run eas submit while the verdict is BLOCKED.",
     look: "Read the release manifest, the Gradle build files, native libraries, and the Play Console Data safety form.",
   },
+  {
+    file: "safari-web-extensions.md",
+    skill: "checking-safari-web-extensions",
+    store: "safari",
+    flag: "safari",
+    title: "Safari web extensions",
+    description: "Checks a Safari web extension and its containing app before App Store submission or Developer ID distribution. Use when the user is about to submit, publish, or upload a Safari extension, convert a Chrome or Firefox extension for Safari, or asks for a Safari extension compliance check.",
+    refuse: "Do not upload the containing app to App Store Connect or submit it for review while the verdict is BLOCKED.",
+    look: "Read manifest.json and the resources it names, the containing app and its extension handler, and the App Store Connect privacy answers and review notes. The containing app is also an App Store app, so its listing, privacy labels, and review notes must agree with this extension.",
+  },
 ];
 
-const UMBRELLA_DESCRIPTION = "Checks an iOS app, an Android app, a Chrome extension, or a Firefox add-on before store upload. Use when the user is about to submit, ship, publish, or upload to the App Store, Google Play, the Chrome Web Store, or Firefox Add-ons, or asks for a compliance check or pre-submit scan.";
+const UMBRELLA_DESCRIPTION = "Checks an iOS app, an Android app, a Chrome extension, a Firefox add-on, or a Safari web extension before store upload. Use when the user is about to submit, ship, publish, or upload to the App Store, Google Play, the Chrome Web Store, Firefox Add-ons, or Safari, or asks for a compliance check or pre-submit scan.";
 
 function command(layout) {
   return layout === "pack" ? "node scripts/pre-submit.mjs" : "node bin/pre-submit.mjs";
