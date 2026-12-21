@@ -1,6 +1,6 @@
 ---
 name: pre-submit
-description: "Checks an iOS app, an Android app, a Chrome extension, or a Firefox add-on before store upload. Use when the user is about to submit, ship, publish, or upload to the App Store, Google Play, the Chrome Web Store, or Firefox Add-ons, or asks for a compliance check or pre-submit scan."
+description: "Checks an iOS app, an Android app, a Chrome extension, a Firefox add-on, or a Shopify app before store upload. Use when the user is about to submit, ship, publish, or upload to the App Store, Google Play, the Chrome Web Store, Firefox Add-ons, or the Shopify App Store, or asks for a compliance check or pre-submit scan."
 ---
 
 # Pre-submit
@@ -13,10 +13,11 @@ Read the one platform file that matches the store, then run the loop below.
 - Firefox Add-ons: [firefox-add-ons.md](firefox-add-ons.md), `--store firefox`
 - App Store: [app-store.md](app-store.md), `--store apple`
 - Google Play: [google-play.md](google-play.md), `--store google`
+- Shopify App Store: [shopify-app-store.md](shopify-app-store.md), `--store shopify`
 
 Finish one platform before you start the next. Omit `--store` when the folder contains more than one kind of project and you want every detected store.
 
-A manifest with `browser_specific_settings.gecko` is detected as Firefox. Pass `--store chrome` when that package is the one you will upload to the Chrome Web Store.
+A manifest with `browser_specific_settings.gecko` is detected as Firefox. Pass `--store chrome` when that package is the one you will upload to the Chrome Web Store. A `shopify.app.toml` is detected as a Shopify app.
 
 Copy this list and keep it until the scan exits 0:
 
@@ -36,7 +37,7 @@ Run this from the repository root. Node 20 or newer is required.
 node bin/pre-submit.mjs <project> --json
 ```
 
-`<project>` is the folder that holds the Xcode project, the Android app, or the extension.
+`<project>` is the folder that holds the Xcode project, the Android app, the extension, or the Shopify app.
 
 - Exit 0 and `"verdict": "CLEAR"` means this checklist is done. The store can still reject the submission. Show the warnings, then upload only if the user still wants to.
 - Exit 1 and `"verdict": "BLOCKED"` means do not upload.

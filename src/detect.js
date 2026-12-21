@@ -32,6 +32,14 @@ export function detectStores(ctx) {
       stores.add("google");
     }
     if (rel.endsWith("AndroidManifest.xml")) stores.add("google");
+    if (/^shopify\.app(\..+)?\.toml$/.test(path.posix.basename(rel))) stores.add("shopify");
+    if (path.posix.basename(rel) === "package.json") {
+      const json = parseJson(text);
+      const deps = { ...(json?.dependencies || {}), ...(json?.devDependencies || {}) };
+      if (Object.keys(deps).some((name) => name.startsWith("@shopify/shopify-app") || name === "@shopify/cli")) {
+        stores.add("shopify");
+      }
+    }
   }
   return [...stores].sort();
 }
