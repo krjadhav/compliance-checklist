@@ -71,6 +71,13 @@ The scanner JSON has the steps for each id. Handle each item with the status rul
 - `cws.permissions.unused` blocker, auto, overridable. Drop permissions the code never calls
 - `cws.permissions.broad-host` warning, auto. Host access is as narrow as the feature
 - `cws.permissions.justified` blocker, agent. Each permission is required for the current feature
+- `cws.permissions.optional-runtime` warning, auto, overridable. Optional permissions are requested at runtime
+- `cws.permissions.request-gesture` blocker, agent. Runtime permission requests wait for a user gesture
+- `cws.permissions.host-warnings` blocker, agent. Host permissions match the warning users will see
+- `cws.permissions.activetab-fit` blocker, agent. activeTab is used only for invocation-time access
+- `cws.permissions.net-request` blocker, auto, overridable. Network blocking uses declarativeNetRequest, not webRequestBlocking
+- `cws.permissions.sidepanel-offscreen` warning, auto, overridable. Side panel and offscreen permissions are wired to a real surface
+- `cws.permissions.warning-update` blocker, human. New permission warnings will not strand existing users
 
 ## Listing
 

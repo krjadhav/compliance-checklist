@@ -1,0 +1,13 @@
+// !$*UTF8*$!
+{
+	objects = {
+		ABC /* Release */ = {
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "Developer ID Application";
+				ENABLE_HARDENED_RUNTIME = YES;
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				SDKROOT = macosx;
+			};
+		};
+	};
+}

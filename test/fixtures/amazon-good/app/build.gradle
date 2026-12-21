@@ -1,0 +1,11 @@
+plugins {
+    id "com.android.application"
+}
+android {
+    defaultConfig {
+        minSdk = 28
+        targetSdk = 36
+        versionCode = 12
+        versionName = "1.2.0"
+    }
+}

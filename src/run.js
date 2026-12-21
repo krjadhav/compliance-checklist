@@ -6,11 +6,11 @@ import { evaluate } from "./evaluate.js";
 import { readVersion } from "./version.js";
 import { loadProject } from "./walk.js";
 
-const STORE_FLAGS = new Set(["chrome", "apple", "google", "firefox", "wordpress", "auto"]);
+const STORE_FLAGS = new Set(["chrome", "apple", "google", "firefox", "samsung", "auto"]);
 
 export async function scan(root, { store = "auto", strict = false } = {}) {
   if (!STORE_FLAGS.has(store)) {
-    throw new Error(`Unknown store "${store}". Use chrome, apple, google, firefox, wordpress, or auto.`);
+    throw new Error(`Unknown store "${store}". Use chrome, apple, google, firefox, samsung, or auto.`);
   }
   const ctx = await loadProject(root);
   const detected = detectStores(ctx);

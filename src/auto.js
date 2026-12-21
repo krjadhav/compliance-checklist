@@ -405,6 +405,78 @@ export const autoChecks = {
     return httpFindings(ctx, manifests.map((item) => item.dir));
   },
 
+  "cws.permissions.optional-runtime": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    for (const item of manifests) {
+      const optional = [
+        ...(item.json.optional_permissions || []),
+        ...(item.json.optional_host_permissions || []),
+      ].filter((name) => typeof name === "string");
+      if (optional.length === 0) continue;
+      const { blob } = textsUnder(ctx, item.dir, "manifest.json");
+      if (!/chrome\.permissions\.request\b/.test(blob)) {
+        problems.push(`${item.rel}: optional ${optional.join(", ")} declared and chrome.permissions.request is never called`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Optional permissions are requested at runtime, or none are declared." };
+  },
+
+  "cws.permissions.net-request": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    for (const item of manifests) {
+      const declared = [
+        ...(item.json.permissions || []),
+        ...(item.json.optional_permissions || []),
+      ];
+      if (declared.includes("webRequestBlocking")) {
+        problems.push(`${item.rel}: webRequestBlocking is policy-installed only in Manifest V3; use declarativeNetRequest rules`);
+      }
+      if (declared.includes("declarativeNetRequestFeedback")) {
+        problems.push(`${item.rel}: declarativeNetRequestFeedback is ignored for Chrome Web Store installs`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "No webRequestBlocking or declarativeNetRequestFeedback declared." };
+  },
+
+  "cws.permissions.sidepanel-offscreen": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    for (const item of manifests) {
+      const declared = [
+        ...(item.json.permissions || []),
+        ...(item.json.optional_permissions || []),
+      ];
+      const hasSidePanelPermission = declared.includes("sidePanel");
+      const hasSidePanelPage = typeof item.json.side_panel?.default_path === "string";
+      if (hasSidePanelPermission && !hasSidePanelPage) {
+        problems.push(`${item.rel}: sidePanel permission without side_panel.default_path`);
+      }
+      if (hasSidePanelPage && !hasSidePanelPermission) {
+        problems.push(`${item.rel}: side_panel.default_path without the sidePanel permission`);
+      }
+      const { blob } = textsUnder(ctx, item.dir, "manifest.json");
+      const createsDocument = /chrome\.offscreen\.createDocument\b/.test(blob);
+      if (declared.includes("offscreen") && !createsDocument) {
+        problems.push(`${item.rel}: offscreen permission declared and chrome.offscreen.createDocument is never called`);
+      }
+      if (createsDocument && !/justification\s*:\s*['"`][^'"`]{8,}['"`]/.test(blob)) {
+        problems.push(`${item.rel}: offscreen.createDocument without a justification string`);
+      }
+      if (createsDocument && !/reasons\s*:/.test(blob)) {
+        problems.push(`${item.rel}: offscreen.createDocument without reasons`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Side panel and offscreen declarations are wired to a surface, or absent." };
+  },
+
 
   "amo.manifest.valid": async (ctx) => {
     const manifests = firefoxManifests(ctx);
@@ -663,176 +735,52 @@ export const autoChecks = {
     return { status: "pass", detail: "No unrestricted explicit backup." };
   },
 
-
-  "wp.header.required": async (ctx) => {
-    const mains = wpMainFiles(ctx);
-    if (mains.length === 0) return noWordpress();
+  "play.data.encryption-transit": async (ctx) => {
     const problems = [];
-    if (mains.length > 1) {
-      problems.push(`Plugin Name header in ${mains.length} files: ${mains.map((item) => item.rel).join(", ")}`);
-    }
-    for (const item of mains) {
-      for (const field of ["Plugin Name", "Description", "Version", "Author", "License"]) {
-        if (!item.header[field]) problems.push(`${item.rel}: header ${field} is missing`);
+    const httpPattern = /http:\/\/[^\s'"<>)\\]+/g;
+    for (const [rel, text] of ctx.texts) {
+      if (debugPath(rel)) continue;
+      if (rel.endsWith("AndroidManifest.xml") && /android:usesCleartextTraffic="true"/.test(text)) {
+        problems.push(`${rel}: android:usesCleartextTraffic="true"`);
       }
-      if (item.header.Description && item.header.Description.length >= 140) {
-        problems.push(`${item.rel}: Description is ${item.header.Description.length} characters, keep it under 140`);
+      if (/network[_-]?security[_-]?config/i.test(rel) && /cleartextTrafficPermitted="true"/.test(text)) {
+        problems.push(`${rel}: cleartextTrafficPermitted="true"`);
+      }
+      if (!/\.(kt|kts|java|xml|properties|json)$/.test(rel)) continue;
+      for (const match of text.matchAll(httpPattern)) {
+        const url = match[0];
+        if (/^http:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|www\.w3\.org|schemas\.android\.com|www\.apple\.com|ns\.adobe\.com)/.test(url)) continue;
+        problems.push(`${rel}:${lineOf(text, match.index)} ${url.slice(0, 80)}`);
       }
     }
     if (problems.length) return { status: "fail", detail: joinProblems(problems) };
-    return { status: "pass", detail: mains.map((item) => `${item.rel} (${item.header["Plugin Name"]})`).join(", ") };
+    return { status: "pass", detail: "No cleartext permission or plain http endpoint found." };
   },
 
-  "wp.header.compatibility": async (ctx) => {
-    const mains = wpMainFiles(ctx);
-    if (mains.length === 0) return noWordpress();
+  "play.data.permission-signals": async (ctx) => {
+    const signals = {
+      "android.permission.ACCESS_FINE_LOCATION": "precise location",
+      "android.permission.ACCESS_COARSE_LOCATION": "approximate location",
+      "android.permission.CAMERA": "photos and videos",
+      "android.permission.RECORD_AUDIO": "voice or sound recordings",
+      "android.permission.READ_CONTACTS": "contacts",
+      "android.permission.READ_CALENDAR": "calendar events",
+      "android.permission.BODY_SENSORS": "health and fitness info",
+    };
     const problems = [];
-    for (const item of mains) {
-      for (const field of ["Requires at least", "Requires PHP"]) {
-        const value = item.header[field] || "";
-        if (!/^\d+(\.\d+){0,2}$/.test(value)) {
-          problems.push(`${item.rel}: ${field} must be numbers only, got ${JSON.stringify(value || null)}`);
-        }
-      }
-      const slug = path.posix.basename(item.rel, ".php");
-      if (!item.header["Text Domain"]) problems.push(`${item.rel}: Text Domain is missing`);
-      else if (item.header["Text Domain"] !== slug) {
-        problems.push(`${item.rel}: Text Domain ${item.header["Text Domain"]} does not match the main file name ${slug}`);
+    for (const [rel, text] of ctx.texts) {
+      if (!rel.endsWith("AndroidManifest.xml") || debugPath(rel)) continue;
+      for (const [name, type] of Object.entries(signals)) {
+        if (text.includes(name)) problems.push(`${rel}: ${name} maps to ${type}`);
       }
     }
-    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
-    return { status: "pass", detail: "Compatibility headers are numeric and the text domain matches." };
-  },
-
-  "wp.readme.fields": async (ctx) => {
-    const mains = wpMainFiles(ctx);
-    if (mains.length === 0) return noWordpress();
-    const problems = [];
-    for (const item of mains) {
-      const readme = wpReadme(ctx, item);
-      if (!readme) {
-        problems.push(`${item.rel}: readme.txt is missing beside the main file`);
-        continue;
-      }
-      const { fields, title, shortDescription } = readme;
-      if (!title) problems.push("readme.txt: === Plugin Name === title is missing");
-      if (!fields.Contributors) problems.push("readme.txt: Contributors is missing");
-      const tags = (fields.Tags || "").split(",").map((tag) => tag.trim()).filter(Boolean);
-      if (tags.length < 1 || tags.length > 5) problems.push(`readme.txt: ${tags.length} tags, use 1 to 5`);
-      if (!/^\d+(\.\d+){0,2}$/.test(fields["Tested up to"] || "")) {
-        problems.push(`readme.txt: Tested up to must be numbers only, got ${JSON.stringify(fields["Tested up to"] || null)}`);
-      }
-      if (!/^\d+(\.\d+)*$/.test(fields["Stable tag"] || "")) {
-        problems.push(`readme.txt: Stable tag must be a numeric version, got ${JSON.stringify(fields["Stable tag"] || null)}`);
-      }
-      if (!fields.License) problems.push("readme.txt: License is missing");
-      if (!shortDescription) problems.push("readme.txt: short description is missing");
-      else if (shortDescription.length > 150) {
-        problems.push(`readme.txt: short description is ${shortDescription.length} characters, keep it within 150`);
-      }
+    if (problems.length) {
+      return {
+        status: "fail",
+        detail: `${joinProblems(problems)}\nAttest pass only when each type is declared in the Data safety form or the data never leaves the device.`,
+      };
     }
-    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
-    return { status: "pass", detail: "readme.txt header fields validate." };
-  },
-
-  "wp.version.match": async (ctx) => {
-    const mains = wpMainFiles(ctx);
-    if (mains.length === 0) return noWordpress();
-    const problems = [];
-    for (const item of mains) {
-      const readme = wpReadme(ctx, item);
-      const stable = readme?.fields["Stable tag"] || "";
-      const version = item.header.Version || "";
-      if (stable.toLowerCase() === "trunk") problems.push("readme.txt: Stable tag: trunk is prohibited for new plugins");
-      else if (!stable) problems.push("readme.txt: Stable tag is missing");
-      else if (version && stable !== version) {
-        problems.push(`readme.txt Stable tag ${stable} does not match the Version header ${version}`);
-      }
-    }
-    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
-    return { status: "pass", detail: "Stable tag matches the plugin version." };
-  },
-
-  "wp.license.gpl": async (ctx) => {
-    const mains = wpMainFiles(ctx);
-    if (mains.length === 0) return noWordpress();
-    const problems = [];
-    for (const item of mains) {
-      const headerLicense = item.header.License || "";
-      const readmeLicense = wpReadme(ctx, item)?.fields.License || "";
-      if (!headerLicense) problems.push(`${item.rel}: License header is missing`);
-      if (!readmeLicense) problems.push("readme.txt: License is missing");
-      if (headerLicense && readmeLicense && normalizeLicense(headerLicense) !== normalizeLicense(readmeLicense)) {
-        problems.push(`License differs: header ${JSON.stringify(headerLicense)} vs readme ${JSON.stringify(readmeLicense)}`);
-      }
-      for (const license of [headerLicense, readmeLicense]) {
-        if (license && !GPL_COMPATIBLE.test(license)) {
-          problems.push(`License ${JSON.stringify(license)} is not a recognized GPL-compatible license`);
-        }
-      }
-    }
-    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
-    return { status: "pass", detail: "One GPL-compatible license is declared in header and readme." };
-  },
-
-  "wp.readme.sections": async (ctx) => {
-    const mains = wpMainFiles(ctx);
-    if (mains.length === 0) return noWordpress();
-    const problems = [];
-    for (const item of mains) {
-      const readme = wpReadme(ctx, item);
-      if (!readme) {
-        problems.push(`${item.rel}: readme.txt is missing beside the main file`);
-        continue;
-      }
-      if (!/^==\s*Description\s*==/im.test(readme.text)) problems.push("readme.txt: == Description == section is missing");
-      const changelog = readme.text.match(/^==\s*Changelog\s*==([\s\S]*)$/im);
-      if (!changelog) problems.push("readme.txt: == Changelog == section is missing");
-      else if (item.header.Version && !changelog[1].includes(item.header.Version)) {
-        problems.push(`readme.txt: changelog has no entry for version ${item.header.Version}`);
-      }
-    }
-    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
-    return { status: "pass", detail: "Readme describes the plugin and changelogs this version." };
-  },
-
-  "wp.code.remote-assets": async (ctx) => {
-    const mains = wpMainFiles(ctx);
-    if (mains.length === 0) return noWordpress();
-    const problems = [];
-    const enqueueRemote = /wp_(?:enqueue|register)_(?:script|style)\s*\([^)]*['"]https?:\/\//g;
-    const tagRemote = /<(?:script|link)\b[^>]*(?:src|href)\s*=\s*['"]https?:\/\//gi;
-    for (const item of mains) {
-      for (const [rel, text] of ctx.texts) {
-        if (!under(item.dir, rel) || !/\.(php|html?)$/.test(rel)) continue;
-        for (const match of text.matchAll(enqueueRemote)) {
-          problems.push(`${rel}:${lineOf(text, match.index)} remote asset enqueued`);
-        }
-        for (const match of text.matchAll(tagRemote)) {
-          problems.push(`${rel}:${lineOf(text, match.index)} remote script or style tag`);
-        }
-        if (/ALLOW_UNFILTERED_UPLOADS/.test(text)) {
-          problems.push(`${rel}: ALLOW_UNFILTERED_UPLOADS is not allowed`);
-        }
-      }
-      for (const file of ctx.files) {
-        if (under(item.dir, file.rel) && /^jquery([-.].*)?\.js$/i.test(file.name)) {
-          problems.push(`${file.rel}: bundled jQuery; use the copy WordPress includes`);
-        }
-      }
-    }
-    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
-    return { status: "pass", detail: "No remote assets, unfiltered uploads, or bundled jQuery." };
-  },
-
-  "wp.code.direct-access": async (ctx) => {
-    const mains = wpMainFiles(ctx);
-    if (mains.length === 0) return noWordpress();
-    const problems = mains
-      .filter((item) => !/defined\s*\(\s*['"]ABSPATH['"]\s*\)/.test(item.text))
-      .map((item) => `${item.rel}: no ABSPATH direct-access guard`);
-    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
-    return { status: "pass", detail: "The main file guards against direct access." };
+    return { status: "pass", detail: "No sensitive permission signal in the main manifest." };
   },
 
   "ship.scan.complete": async (ctx) => {

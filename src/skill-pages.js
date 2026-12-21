@@ -42,18 +42,18 @@ export const platforms = [
     look: "Read the release manifest, the Gradle build files, native libraries, and the Play Console Data safety form.",
   },
   {
-    file: "wordpress-plugins.md",
-    skill: "checking-wordpress-plugins",
-    store: "wordpress",
-    flag: "wordpress",
-    title: "WordPress.org Plugins",
-    description: "Checks a WordPress plugin against WordPress.org Plugin Directory guidelines before submission. Use when the user is about to submit, publish, or release a plugin to WordPress.org, or asks for a WordPress plugin compliance check.",
-    refuse: "Do not submit the plugin zip to WordPress.org or commit a release to its SVN repository while the verdict is BLOCKED.",
-    look: "Read the main plugin file header, readme.txt, and any code that contacts external servers.",
+    file: "samsung-galaxy-store.md",
+    skill: "checking-samsung-galaxy-store",
+    store: "samsung",
+    flag: "samsung",
+    title: "Samsung Galaxy Store",
+    description: "Checks an Android app against Samsung Galaxy Store rules before upload. Use when the user is about to submit, publish, or upload to the Samsung Galaxy Store or Seller Portal, or asks for a Galaxy Store compliance check.",
+    refuse: "Do not submit the app in Seller Portal or run a Galaxy Store publish action while the verdict is BLOCKED.",
+    look: "Read the release manifest, the Gradle build files, native libraries, and the Seller Portal Data Safety and Review tabs.",
   },
 ];
 
-const UMBRELLA_DESCRIPTION = "Checks an iOS app, an Android app, a Chrome extension, a Firefox add-on, or a WordPress plugin before store upload. Use when the user is about to submit, ship, publish, or upload to the App Store, Google Play, the Chrome Web Store, Firefox Add-ons, or WordPress.org, or asks for a compliance check or pre-submit scan.";
+const UMBRELLA_DESCRIPTION = "Checks an iOS app, an Android app, a Chrome extension, or a Firefox add-on before store upload. Use when the user is about to submit, ship, publish, or upload to the App Store, Google Play, the Chrome Web Store, Firefox Add-ons, or the Samsung Galaxy Store, or asks for a compliance check or pre-submit scan.";
 
 function command(layout) {
   return layout === "pack" ? "node scripts/pre-submit.mjs" : "node bin/pre-submit.mjs";
@@ -153,7 +153,7 @@ ${links}
 
 Finish one platform before you start the next. Omit \`--store\` when the folder contains more than one kind of project and you want every detected store.
 
-A manifest with \`browser_specific_settings.gecko\` is detected as Firefox. Pass \`--store chrome\` when that package is the one you will upload to the Chrome Web Store. A PHP file with a \`Plugin Name:\` header is detected as a WordPress plugin.
+A manifest with \`browser_specific_settings.gecko\` is detected as Firefox. Pass \`--store chrome\` when that package is the one you will upload to the Chrome Web Store.\n\nAn Android project is detected as Google Play. Galaxy Store is detected only from Samsung IAP or Galaxy Store tooling markers, so pass \`--store samsung\` for a Galaxy Store upload.
 
 ${renderLoop(null, layout)}
 `;
