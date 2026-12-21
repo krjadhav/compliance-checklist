@@ -379,6 +379,78 @@ export const autoChecks = {
     return httpFindings(ctx, manifests.map((item) => item.dir));
   },
 
+  "cws.permissions.optional-runtime": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    for (const item of manifests) {
+      const optional = [
+        ...(item.json.optional_permissions || []),
+        ...(item.json.optional_host_permissions || []),
+      ].filter((name) => typeof name === "string");
+      if (optional.length === 0) continue;
+      const { blob } = textsUnder(ctx, item.dir, "manifest.json");
+      if (!/chrome\.permissions\.request\b/.test(blob)) {
+        problems.push(`${item.rel}: optional ${optional.join(", ")} declared and chrome.permissions.request is never called`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Optional permissions are requested at runtime, or none are declared." };
+  },
+
+  "cws.permissions.net-request": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    for (const item of manifests) {
+      const declared = [
+        ...(item.json.permissions || []),
+        ...(item.json.optional_permissions || []),
+      ];
+      if (declared.includes("webRequestBlocking")) {
+        problems.push(`${item.rel}: webRequestBlocking is policy-installed only in Manifest V3; use declarativeNetRequest rules`);
+      }
+      if (declared.includes("declarativeNetRequestFeedback")) {
+        problems.push(`${item.rel}: declarativeNetRequestFeedback is ignored for Chrome Web Store installs`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "No webRequestBlocking or declarativeNetRequestFeedback declared." };
+  },
+
+  "cws.permissions.sidepanel-offscreen": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    for (const item of manifests) {
+      const declared = [
+        ...(item.json.permissions || []),
+        ...(item.json.optional_permissions || []),
+      ];
+      const hasSidePanelPermission = declared.includes("sidePanel");
+      const hasSidePanelPage = typeof item.json.side_panel?.default_path === "string";
+      if (hasSidePanelPermission && !hasSidePanelPage) {
+        problems.push(`${item.rel}: sidePanel permission without side_panel.default_path`);
+      }
+      if (hasSidePanelPage && !hasSidePanelPermission) {
+        problems.push(`${item.rel}: side_panel.default_path without the sidePanel permission`);
+      }
+      const { blob } = textsUnder(ctx, item.dir, "manifest.json");
+      const createsDocument = /chrome\.offscreen\.createDocument\b/.test(blob);
+      if (declared.includes("offscreen") && !createsDocument) {
+        problems.push(`${item.rel}: offscreen permission declared and chrome.offscreen.createDocument is never called`);
+      }
+      if (createsDocument && !/justification\s*:\s*['"`][^'"`]{8,}['"`]/.test(blob)) {
+        problems.push(`${item.rel}: offscreen.createDocument without a justification string`);
+      }
+      if (createsDocument && !/reasons\s*:/.test(blob)) {
+        problems.push(`${item.rel}: offscreen.createDocument without reasons`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Side panel and offscreen declarations are wired to a surface, or absent." };
+  },
+
 
   "amo.manifest.valid": async (ctx) => {
     const manifests = firefoxManifests(ctx);
@@ -637,208 +709,52 @@ export const autoChecks = {
     return { status: "pass", detail: "No unrestricted explicit backup." };
   },
 
-
-  "vscode.manifest.required": async (ctx) => {
-    const exts = vscodeManifests(ctx);
-    if (exts.length === 0) return noVscode();
+  "play.data.encryption-transit": async (ctx) => {
     const problems = [];
-    for (const item of exts) {
-      const { json } = item;
-      if (typeof json.name !== "string" || !/^[a-z0-9][a-z0-9-]*$/.test(json.name)) {
-        problems.push(`${item.rel}: name must be all lowercase with no spaces`);
+    const httpPattern = /http:\/\/[^\s'"<>)\\]+/g;
+    for (const [rel, text] of ctx.texts) {
+      if (debugPath(rel)) continue;
+      if (rel.endsWith("AndroidManifest.xml") && /android:usesCleartextTraffic="true"/.test(text)) {
+        problems.push(`${rel}: android:usesCleartextTraffic="true"`);
       }
-      if (typeof json.version !== "string" || !/^\d+\.\d+\.\d+$/.test(json.version)) {
-        problems.push(`${item.rel}: version must be major.minor.patch, got ${JSON.stringify(json.version)}`);
+      if (/network[_-]?security[_-]?config/i.test(rel) && /cleartextTrafficPermitted="true"/.test(text)) {
+        problems.push(`${rel}: cleartextTrafficPermitted="true"`);
       }
-      if (typeof json.publisher !== "string" || !json.publisher.trim()) {
-        problems.push(`${item.rel}: publisher is missing`);
-      }
-      const engine = json.engines?.vscode;
-      if (typeof engine !== "string" || !engine.trim() || engine.trim() === "*") {
-        problems.push(`${item.rel}: engines.vscode must be a bounded range, not *`);
+      if (!/\.(kt|kts|java|xml|properties|json)$/.test(rel)) continue;
+      for (const match of text.matchAll(httpPattern)) {
+        const url = match[0];
+        if (/^http:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|www\.w3\.org|schemas\.android\.com|www\.apple\.com|ns\.adobe\.com)/.test(url)) continue;
+        problems.push(`${rel}:${lineOf(text, match.index)} ${url.slice(0, 80)}`);
       }
     }
     if (problems.length) return { status: "fail", detail: joinProblems(problems) };
-    return { status: "pass", detail: exts.map((item) => `${item.json.publisher}.${item.json.name}@${item.json.version}`).join(", ") };
+    return { status: "pass", detail: "No cleartext permission or plain http endpoint found." };
   },
 
-  "vscode.manifest.entry": async (ctx) => {
-    const exts = vscodeManifests(ctx);
-    if (exts.length === 0) return noVscode();
+  "play.data.permission-signals": async (ctx) => {
+    const signals = {
+      "android.permission.ACCESS_FINE_LOCATION": "precise location",
+      "android.permission.ACCESS_COARSE_LOCATION": "approximate location",
+      "android.permission.CAMERA": "photos and videos",
+      "android.permission.RECORD_AUDIO": "voice or sound recordings",
+      "android.permission.READ_CONTACTS": "contacts",
+      "android.permission.READ_CALENDAR": "calendar events",
+      "android.permission.BODY_SENSORS": "health and fitness info",
+    };
     const problems = [];
-    for (const item of exts) {
-      const { json } = item;
-      const entries = [json.main, json.browser].filter((value) => typeof value === "string" && value);
-      const contributes = json.contributes && typeof json.contributes === "object" ? json.contributes : {};
-      const pack = Array.isArray(json.extensionPack) && json.extensionPack.length > 0;
-      if (entries.length === 0 && Object.keys(contributes).length === 0 && !pack) {
-        problems.push(`${item.rel}: no main, browser, contributes, or extensionPack`);
-      }
-      for (const entry of entries) {
-        const clean = entry.replace(/^\.\//, "");
-        const candidates = /\.[a-z]+$/i.test(clean) ? [clean] : [clean, `${clean}.js`, `${clean}.cjs`, `${clean}.mjs`];
-        // The walker skips build-output directories (out/, dist/, build/),
-        // so an entry point there cannot be verified from the file list.
-        const inBuildOutput = ["out", "dist", "build"].includes(clean.split("/")[0]);
-        if (!inBuildOutput && !candidates.some((candidate) => existsExact(ctx, item.dir, candidate).ok)) {
-          problems.push(`${item.rel}: entry point ${entry} is not in the package`);
-        }
-      }
-      for (const key of ["grammars", "snippets", "themes", "iconThemes", "languages"]) {
-        for (const entry of Array.isArray(contributes[key]) ? contributes[key] : []) {
-          if (typeof entry?.path !== "string") continue;
-          const found = existsExact(ctx, item.dir, entry.path.replace(/^\.\//, ""));
-          if (!found.ok) problems.push(`${item.rel}: contributes.${key} ${found.reason}`);
-        }
+    for (const [rel, text] of ctx.texts) {
+      if (!rel.endsWith("AndroidManifest.xml") || debugPath(rel)) continue;
+      for (const [name, type] of Object.entries(signals)) {
+        if (text.includes(name)) problems.push(`${rel}: ${name} maps to ${type}`);
       }
     }
-    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
-    return { status: "pass", detail: "Entry points and contribution paths exist." };
-  },
-
-  "vscode.api.proposed": async (ctx) => {
-    const exts = vscodeManifests(ctx);
-    if (exts.length === 0) return noVscode();
-    const problems = exts
-      .filter((item) => Array.isArray(item.json.enabledApiProposals) && item.json.enabledApiProposals.length > 0)
-      .map((item) => `${item.rel}: enabledApiProposals ${item.json.enabledApiProposals.join(", ")}`);
-    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
-    return { status: "pass", detail: "No proposed API is enabled." };
-  },
-
-  "vscode.package.vscodeignore": async (ctx) => {
-    const exts = vscodeManifests(ctx);
-    if (exts.length === 0) return noVscode();
-    const problems = [];
-    for (const item of exts) {
-      const rel = item.dir ? `${item.dir}/.vscodeignore` : ".vscodeignore";
-      const text = ctx.texts.get(rel);
-      if (text == null) {
-        problems.push(`${item.rel}: no .vscodeignore beside package.json`);
-        continue;
-      }
-      const lines = text.split("\n").map((line) => line.trim()).filter((line) => line && !line.startsWith("#") && !line.startsWith("!"));
-      const guarded = [item.json.main, item.json.browser, item.json.icon, "README.md", "LICENSE"]
-        .filter((value) => typeof value === "string" && value)
-        .map((value) => value.replace(/^\.\//, ""));
-      for (const line of lines) {
-        if (guarded.some((file) => line === file || line === `/${file}`)) {
-          problems.push(`${rel}: ignores ${line}, which the package needs`);
-        }
-      }
+    if (problems.length) {
+      return {
+        status: "fail",
+        detail: `${joinProblems(problems)}\nAttest pass only when each type is declared in the Data safety form or the data never leaves the device.`,
+      };
     }
-    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
-    return { status: "pass", detail: ".vscodeignore is present and keeps runtime files." };
-  },
-
-  "vscode.listing.metadata": async (ctx) => {
-    const exts = vscodeManifests(ctx);
-    if (exts.length === 0) return noVscode();
-    const problems = [];
-    for (const item of exts) {
-      const { json } = item;
-      if (typeof json.displayName !== "string" || json.displayName.trim().length < 2) {
-        problems.push(`${item.rel}: displayName is missing`);
-      }
-      if (typeof json.description !== "string" || json.description.trim().length < 20) {
-        problems.push(`${item.rel}: description is missing or shorter than a sentence`);
-      }
-      const categories = Array.isArray(json.categories) ? json.categories : [];
-      if (categories.length === 0) problems.push(`${item.rel}: categories is empty`);
-      for (const category of categories) {
-        if (!VSCODE_CATEGORIES.has(category)) problems.push(`${item.rel}: category ${JSON.stringify(category)} is not an allowed value`);
-      }
-      if (Array.isArray(json.keywords) && json.keywords.length > 30) {
-        problems.push(`${item.rel}: ${json.keywords.length} keywords, over the limit of 30`);
-      }
-      if (json.pricing != null && !["Free", "Trial"].includes(json.pricing)) {
-        problems.push(`${item.rel}: pricing must be Free or Trial, got ${JSON.stringify(json.pricing)}`);
-      }
-    }
-    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
-    return { status: "pass", detail: "Display name, description, categories, keywords, and pricing are valid." };
-  },
-
-  "vscode.listing.icon": async (ctx) => {
-    const exts = vscodeManifests(ctx);
-    if (exts.length === 0) return noVscode();
-    const problems = [];
-    for (const item of exts) {
-      const icon = item.json.icon;
-      if (typeof icon !== "string" || !icon) {
-        problems.push(`${item.rel}: icon is missing`);
-        continue;
-      }
-      if (/\.svg$/i.test(icon)) {
-        problems.push(`${item.rel}: icon ${icon} is an SVG, which vsce will not publish`);
-        continue;
-      }
-      if (!/\.png$/i.test(icon)) problems.push(`${item.rel}: icon ${icon} is not a PNG`);
-      const found = existsExact(ctx, item.dir, icon.replace(/^\.\//, ""));
-      if (!found.ok) problems.push(`${item.rel}: ${found.reason}`);
-    }
-    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
-    return { status: "pass", detail: "Icon is a packaged PNG. Confirm it is at least 128x128 pixels." };
-  },
-
-  "vscode.listing.readme": async (ctx) => {
-    const exts = vscodeManifests(ctx);
-    if (exts.length === 0) return noVscode();
-    const problems = [];
-    const imageRe = /!\[[^\]]*\]\(\s*([^)\s]+)|<img\b[^>]*\bsrc\s*=\s*['"]([^'"]+)['"]/gi;
-    for (const item of exts) {
-      const prefix = item.dir ? `${item.dir}/` : "";
-      if (!ctx.texts.has(`${prefix}README.md`)) problems.push(`${item.rel}: README.md is missing at the extension root`);
-      for (const name of ["README.md", "CHANGELOG.md"]) {
-        const text = ctx.texts.get(`${prefix}${name}`);
-        if (text == null) continue;
-        for (const match of text.matchAll(imageRe)) {
-          const url = match[1] || match[2] || "";
-          if (/^http:\/\//i.test(url)) problems.push(`${prefix}${name}: image ${url.slice(0, 80)} is not https`);
-          if (/\.svg(\?|#|$)/i.test(url)) problems.push(`${prefix}${name}: image ${url.slice(0, 80)} is an SVG`);
-        }
-      }
-      for (const badge of Array.isArray(item.json.badges) ? item.json.badges : []) {
-        const url = typeof badge?.url === "string" ? badge.url : "";
-        if (/^http:\/\//i.test(url)) problems.push(`${item.rel}: badge ${url.slice(0, 80)} is not https`);
-        if (/\.svg(\?|#|$)/i.test(url)) problems.push(`${item.rel}: badge ${url.slice(0, 80)} is an SVG`);
-      }
-    }
-    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
-    return { status: "pass", detail: "README.md is present with https, non-SVG images." };
-  },
-
-  "vscode.listing.repository": async (ctx) => {
-    const exts = vscodeManifests(ctx);
-    if (exts.length === 0) return noVscode();
-    const problems = [];
-    for (const item of exts) {
-      const repo = typeof item.json.repository === "string" ? item.json.repository : item.json.repository?.url;
-      if (typeof repo !== "string" || !/^https:\/\//.test(repo.replace(/^git\+/, ""))) {
-        problems.push(`${item.rel}: repository is not an https URL`);
-      }
-      const prefix = item.dir ? `${item.dir}/` : "";
-      const hasLicenseFile = ctx.files.some((file) => file.rel.startsWith(prefix) && /^LICEN[CS]E(\..+)?$/i.test(file.rel.slice(prefix.length)));
-      if (!hasLicenseFile && typeof item.json.license !== "string") {
-        problems.push(`${item.rel}: no LICENSE file and no license field`);
-      }
-    }
-    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
-    return { status: "pass", detail: "Repository is https and a license is declared." };
-  },
-
-  "vscode.trust.capabilities": async (ctx) => {
-    const exts = vscodeManifests(ctx);
-    if (exts.length === 0) return noVscode();
-    const problems = [];
-    for (const item of exts) {
-      const supported = item.json.capabilities?.untrustedWorkspaces?.supported;
-      if (![true, false, "limited"].includes(supported)) {
-        problems.push(`${item.rel}: capabilities.untrustedWorkspaces.supported is not declared`);
-      }
-    }
-    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
-    return { status: "pass", detail: "Untrusted-workspace support is declared." };
+    return { status: "pass", detail: "No sensitive permission signal in the main manifest." };
   },
 
   "ship.scan.complete": async (ctx) => {

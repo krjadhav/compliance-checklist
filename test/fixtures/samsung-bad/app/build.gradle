@@ -1,0 +1,14 @@
+plugins {
+    id "com.android.application"
+}
+android {
+    defaultConfig {
+        minSdk = 24
+        targetSdk = 25
+    }
+    buildTypes {
+        release {
+            debuggable true
+        }
+    }
+}

@@ -10,9 +10,19 @@ function parseJson(text) {
 
 export function detectStores(ctx) {
   const stores = new Set();
+  const pbxproj = [...ctx.texts.entries()].filter(([rel]) => rel.endsWith(".pbxproj")).map(([, text]) => text).join("\n");
+  const macProject = /SDKROOT\s*=\s*macosx|MACOSX_DEPLOYMENT_TARGET/.test(pbxproj);
+  const iosProject = /SDKROOT\s*=\s*iphoneos|IPHONEOS_DEPLOYMENT_TARGET/.test(pbxproj);
   for (const file of ctx.files) {
-    if (file.rel.includes(".xcodeproj/") || file.rel.includes(".xcworkspace/")) stores.add("apple");
+    if (file.rel.includes(".xcodeproj/") || file.rel.includes(".xcworkspace/")) {
+      // A macOS-only Xcode project is direct distribution, not the App Store.
+      // A mixed project is both. With no readable pbxproj, keep the old guess.
+      if (macProject) stores.add("macos");
+      if (iosProject || !macProject) stores.add("apple");
+    }
+    if (/\.(dmg|pkg)$/i.test(file.rel)) stores.add("macos");
   }
+  if (/notarytool|Developer ID Application/.test([...ctx.texts.values()].join("\n"))) stores.add("macos");
   for (const [rel, text] of ctx.texts) {
     if (path.posix.basename(rel) === "manifest.json") {
       const json = parseJson(text);
@@ -22,7 +32,11 @@ export function detectStores(ctx) {
         else stores.add("chrome");
       }
     }
-    if (rel.endsWith("Info.plist") && text.includes("<key>CFBundleIdentifier</key>")) stores.add("apple");
+    if (rel.endsWith("Info.plist") && text.includes("<key>CFBundleIdentifier</key>")) {
+      // LSMinimumSystemVersion is the macOS bundle key; iOS uses MinimumOSVersion.
+      if (text.includes("<key>LSMinimumSystemVersion</key>")) stores.add("macos");
+      else stores.add("apple");
+    }
     if (rel.endsWith("app.json")) {
       const json = parseJson(text);
       if (json?.expo?.ios || json?.ios) stores.add("apple");
@@ -32,9 +46,12 @@ export function detectStores(ctx) {
       stores.add("google");
     }
     if (rel.endsWith("AndroidManifest.xml")) stores.add("google");
-    if (path.posix.basename(rel) === "package.json") {
-      const json = parseJson(text);
-      if (typeof json?.engines?.vscode === "string") stores.add("vscode");
+    // Galaxy Store has no manifest marker of its own: an ordinary Android
+    // project is Google Play until Samsung-specific code says otherwise.
+    // Detect Samsung only from explicit Samsung IAP or Galaxy Store tooling
+    // markers, and let --store samsung cover the rest.
+    if (/com\.samsung\.android\.iap|galaxy_store_upload_apk|seller\.samsungapps\.com/.test(text)) {
+      stores.add("samsung");
     }
   }
   return [...stores].sort();
