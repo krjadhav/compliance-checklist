@@ -49,7 +49,7 @@ export function parseArgs(argv) {
 
 function help(version) {
   return `pre-submit ${version}
-Scan a project before you upload it to the App Store, Google Play, the Chrome Web Store, or Firefox Add-ons.
+Scan a project before you upload it to the App Store, Google Play, the Chrome Web Store, or Firefox Add-ons, or distribute a macOS app outside the Mac App Store.
 
 node bin/pre-submit.mjs <project>
 node bin/pre-submit.mjs <project> --json

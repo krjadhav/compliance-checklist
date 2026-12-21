@@ -611,6 +611,125 @@ export const autoChecks = {
     return { status: "pass", detail: "No unrestricted explicit backup." };
   },
 
+
+  "macos.signing.developer-id": async (ctx) => {
+    const problems = [];
+    let developerId = false;
+    for (const [rel, text] of ctx.texts) {
+      if (!/\.(pbxproj|xcconfig|sh|zsh|bash|yml|yaml|txt|json)$/.test(rel)) continue;
+      if (/Developer ID (Application|Installer)/.test(text)) developerId = true;
+      for (const match of text.matchAll(/CODE_SIGN_IDENTITY[^=\n]*=\s*"?([^";\n]+)"?/g)) {
+        const identity = match[1].trim();
+        if (/^(Apple Development|Mac Distribution|3rd Party Mac Developer|iPhone|Apple Distribution|-)/.test(identity)) {
+          problems.push(`${rel}:${lineOf(text, match.index)} CODE_SIGN_IDENTITY is ${identity}`);
+        }
+      }
+      for (const match of text.matchAll(/codesign\b[^\n]*--sign\s+(?:"([^"]+)"|'([^']+)'|(\S+))/g)) {
+        const identity = match[1] || match[2] || match[3];
+        if (identity === "-" || /^(Apple Development|Mac Distribution|3rd Party Mac Developer)/.test(identity)) {
+          problems.push(`${rel}:${lineOf(text, match.index)} codesign --sign ${identity}`);
+        }
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    if (!developerId) {
+      return { status: "fail", detail: "No Developer ID Application or Developer ID Installer identity found in the project or release scripts. Attest with the Authority line from codesign -dv if Xcode automatic signing supplies it." };
+    }
+    return { status: "pass", detail: "Release signing names a Developer ID identity." };
+  },
+
+  "macos.hardened-runtime.enabled": async (ctx) => {
+    let enabled = false;
+    const problems = [];
+    for (const [rel, text] of ctx.texts) {
+      if (/ENABLE_HARDENED_RUNTIME\s*=\s*YES/.test(text)) enabled = true;
+      if (/--options[= ]runtime\b/.test(text)) enabled = true;
+      for (const match of text.matchAll(/ENABLE_HARDENED_RUNTIME\s*=\s*NO/g)) {
+        problems.push(`${rel}:${lineOf(text, match.index)} ENABLE_HARDENED_RUNTIME = NO`);
+      }
+    }
+    if (enabled && problems.length === 0) return { status: "pass", detail: "Hardened Runtime is enabled in the project or release script." };
+    if (problems.length && !enabled) return { status: "fail", detail: joinProblems(problems) };
+    if (problems.length) return { status: "fail", detail: `${joinProblems(problems)}\nOne target disables Hardened Runtime while another enables it. Attest only if the disabled target is not shipped.` };
+    return { status: "fail", detail: "No ENABLE_HARDENED_RUNTIME = YES or codesign --options runtime found. Attest with codesign -dv output showing the runtime flag if the setting lives outside the repo." };
+  },
+
+  "macos.entitlements.get-task-allow": async (ctx) => {
+    const problems = [];
+    for (const [rel, text] of ctx.texts) {
+      if (!/\.(entitlements|plist)$/.test(rel)) continue;
+      const pattern = /<key>com\.apple\.security\.get-task-allow<\/key>\s*<(true)\s*\/>/g;
+      for (const match of text.matchAll(pattern)) {
+        problems.push(`${rel}:${lineOf(text, match.index)} com.apple.security.get-task-allow is true`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "No entitlements file enables get-task-allow." };
+  },
+
+  "macos.entitlements.exceptions": async (ctx) => {
+    const exceptions = [
+      "com.apple.security.cs.allow-unsigned-executable-memory",
+      "com.apple.security.cs.disable-library-validation",
+      "com.apple.security.cs.allow-dyld-environment-variables",
+      "com.apple.security.cs.disable-executable-memory-protection",
+    ];
+    const problems = [];
+    for (const [rel, text] of ctx.texts) {
+      if (!/\.(entitlements|plist)$/.test(rel)) continue;
+      for (const key of exceptions) {
+        const pattern = new RegExp(`<key>${key.replaceAll(".", "\\.")}</key>\\s*<true\\s*/>`);
+        const match = pattern.exec(text);
+        if (match) problems.push(`${rel}:${lineOf(text, match.index)} ${key} is true`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "No broad Hardened Runtime exception is enabled." };
+  },
+
+  "macos.bundle.info": async (ctx) => {
+    const plists = [...ctx.texts.entries()].filter(([rel]) => rel.endsWith("Info.plist"));
+    if (plists.length === 0) {
+      return { status: "fail", detail: "No Info.plist found. Attest naming the non-app deliverable (command-line tool, installer package) if this is not an app bundle." };
+    }
+    const problems = [];
+    for (const [rel, text] of plists) {
+      const map = plistStringMap(text);
+      if (!map.get("CFBundleIdentifier")) problems.push(`${rel}: CFBundleIdentifier is missing`);
+      if (!map.get("CFBundleShortVersionString") && !map.get("CFBundleVersion")) {
+        problems.push(`${rel}: CFBundleShortVersionString and CFBundleVersion are both missing`);
+      }
+      const minimum = map.get("LSMinimumSystemVersion");
+      if (!minimum) problems.push(`${rel}: LSMinimumSystemVersion is missing`);
+      else {
+        const [major, minor = 0] = minimum.split(".").map(Number);
+        if (!(major > 10 || (major === 10 && minor >= 9))) {
+          problems.push(`${rel}: LSMinimumSystemVersion ${minimum} is below the macOS 10.9 SDK floor`);
+        }
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Bundle identifier, version, and minimum macOS are declared." };
+  },
+
+  "macos.notarization.workflow": async (ctx) => {
+    let submit = false;
+    let staple = false;
+    const problems = [];
+    for (const [rel, text] of ctx.texts) {
+      if (!/\.(sh|zsh|bash|yml|yaml|txt|json|mjs|js)$/.test(rel)) continue;
+      if (/notarytool\s+submit/.test(text)) submit = true;
+      if (/stapler\s+staple/.test(text)) staple = true;
+      for (const match of text.matchAll(/altool[^\n]*--notarize-app/g)) {
+        problems.push(`${rel}:${lineOf(text, match.index)} altool --notarize-app is the deprecated notarization path; use notarytool`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    if (submit && staple) return { status: "pass", detail: "Release workflow submits with notarytool and staples the ticket." };
+    const missing = [!submit && "notarytool submit", !staple && "stapler staple"].filter(Boolean).join(" and ");
+    return { status: "fail", detail: `No ${missing} found in release scripts or CI config. Attest naming where the notarization workflow lives.` };
+  },
+
   "ship.scan.complete": async (ctx) => {
     if (ctx.truncated) {
       return { status: "fail", detail: `Stopped after ${ctx.files.length} files. Narrow the path you scan.` };

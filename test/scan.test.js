@@ -200,3 +200,24 @@ test("firefox manifest id, data collection, and remote code", async () => {
   assert.equal(status(good, "amo.data.collection"), "pass");
   assert.equal(status(good, "amo.code.remote"), "pass");
 });
+
+test("macos developer id, hardened runtime, entitlements, and notarization workflow", async () => {
+  const bad = await scan(fixture("macos-bad"));
+  assert.deepEqual(bad.stores, ["macos"]);
+  assert.equal(status(bad, "macos.signing.developer-id"), "fail");
+  assert.equal(status(bad, "macos.hardened-runtime.enabled"), "fail");
+  assert.equal(status(bad, "macos.entitlements.get-task-allow"), "fail");
+  assert.equal(status(bad, "macos.entitlements.exceptions"), "fail");
+  assert.equal(status(bad, "macos.bundle.info"), "fail");
+  assert.equal(status(bad, "macos.notarization.workflow"), "fail");
+  assert.match(bad.items.find((item) => item.id === "macos.notarization.workflow").detail, /altool/);
+
+  const good = await scan(fixture("macos-good"));
+  assert.deepEqual(good.stores, ["macos"]);
+  assert.equal(status(good, "macos.signing.developer-id"), "pass");
+  assert.equal(status(good, "macos.hardened-runtime.enabled"), "pass");
+  assert.equal(status(good, "macos.entitlements.get-task-allow"), "pass");
+  assert.equal(status(good, "macos.entitlements.exceptions"), "pass");
+  assert.equal(status(good, "macos.bundle.info"), "pass");
+  assert.equal(status(good, "macos.notarization.workflow"), "pass");
+});

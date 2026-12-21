@@ -41,9 +41,19 @@ export const platforms = [
     refuse: "Do not publish a Gradle artifact, upload to the Play Console, or run eas submit while the verdict is BLOCKED.",
     look: "Read the release manifest, the Gradle build files, native libraries, and the Play Console Data safety form.",
   },
+  {
+    file: "macos-notarization.md",
+    skill: "checking-macos-notarization",
+    store: "macos",
+    flag: "macos",
+    title: "macOS notarization",
+    description: "Checks a macOS app for Developer ID signing, Hardened Runtime, and notarization before direct distribution outside the Mac App Store. Use when the user is about to notarize, staple, or ship a Mac app, disk image, or installer package, or asks for a Gatekeeper or notarization compliance check.",
+    refuse: "Do not run notarytool submit, stapler staple, or publish the download while the verdict is BLOCKED.",
+    look: "Read the entitlements files, Info.plist, the Xcode project signing settings, and the release script or CI config that signs and notarizes.",
+  },
 ];
 
-const UMBRELLA_DESCRIPTION = "Checks an iOS app, an Android app, a Chrome extension, or a Firefox add-on before store upload. Use when the user is about to submit, ship, publish, or upload to the App Store, Google Play, the Chrome Web Store, or Firefox Add-ons, or asks for a compliance check or pre-submit scan.";
+const UMBRELLA_DESCRIPTION = "Checks an iOS app, an Android app, a Chrome extension, a Firefox add-on, or a macOS app before store upload or direct distribution. Use when the user is about to submit, ship, publish, or upload to the App Store, Google Play, the Chrome Web Store, or Firefox Add-ons, notarize a Mac app, or asks for a compliance check or pre-submit scan.";
 
 function command(layout) {
   return layout === "pack" ? "node scripts/pre-submit.mjs" : "node bin/pre-submit.mjs";
