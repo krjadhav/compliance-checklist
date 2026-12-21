@@ -32,6 +32,13 @@ export function detectStores(ctx) {
       stores.add("google");
     }
     if (rel.endsWith("AndroidManifest.xml")) stores.add("google");
+    // Galaxy Store has no manifest marker of its own: an ordinary Android
+    // project is Google Play until Samsung-specific code says otherwise.
+    // Detect Samsung only from explicit Samsung IAP or Galaxy Store tooling
+    // markers, and let --store samsung cover the rest.
+    if (/com\.samsung\.android\.iap|galaxy_store_upload_apk|seller\.samsungapps\.com/.test(text)) {
+      stores.add("samsung");
+    }
   }
   return [...stores].sort();
 }

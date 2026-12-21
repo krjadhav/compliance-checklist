@@ -611,6 +611,92 @@ export const autoChecks = {
     return { status: "pass", detail: "No unrestricted explicit backup." };
   },
 
+  "samsung.target.api": async (ctx) => {
+    const targets = [];
+    const mins = [];
+    for (const [rel, text] of ctx.texts) {
+      if (debugPath(rel)) continue;
+      if (!/gradle|xml|kts|properties/.test(rel)) continue;
+      for (const match of text.matchAll(/targetSdk(?:Version)?\s*=?\s*(\d+)/g)) {
+        targets.push({ rel, value: Number(match[1]), line: lineOf(text, match.index) });
+      }
+      for (const match of text.matchAll(/android:targetSdkVersion="(\d+)"/g)) {
+        targets.push({ rel, value: Number(match[1]), line: lineOf(text, match.index) });
+      }
+      for (const match of text.matchAll(/minSdk(?:Version)?\s*=?\s*(\d+)/g)) {
+        mins.push({ rel, value: Number(match[1]), line: lineOf(text, match.index) });
+      }
+      for (const match of text.matchAll(/android:minSdkVersion="(\d+)"/g)) {
+        mins.push({ rel, value: Number(match[1]), line: lineOf(text, match.index) });
+      }
+    }
+    const values = targets.length ? targets : mins;
+    if (values.length === 0) {
+      return {
+        status: "fail",
+        detail: "No numeric targetSdk or minSdk. Galaxy Store registration needs API 26 or higher.",
+      };
+    }
+    const low = values.filter((item) => item.value < 26);
+    if (low.length) {
+      return {
+        status: "fail",
+        detail: low.map((item) => `${item.rel}:${item.line} declares API ${item.value}`).join("\n"),
+      };
+    }
+    return { status: "pass", detail: `Declared API level ${Math.min(...values.map((item) => item.value))} or higher.` };
+  },
+
+  "samsung.release.debuggable": async (ctx) => {
+    const problems = [];
+    for (const [rel, text] of ctx.texts) {
+      if (debugPath(rel)) continue;
+      if (rel.endsWith("AndroidManifest.xml") && /android:debuggable="true"/.test(text)) {
+        problems.push(`${rel}: android:debuggable="true"`);
+      }
+      if (/\.gradle|\.kts$/.test(rel)) {
+        const match = text.match(/release\s*\{[^}]*debuggable\s*=?\s*true/);
+        if (match) problems.push(`${rel}:${lineOf(text, match.index)} release debuggable true`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Release is not debuggable." };
+  },
+
+  "samsung.install.packages": async (ctx) => {
+    const problems = [];
+    for (const [rel, text] of ctx.texts) {
+      if (!rel.endsWith("AndroidManifest.xml") || debugPath(rel)) continue;
+      if (text.includes("android.permission.REQUEST_INSTALL_PACKAGES")) {
+        problems.push(`${rel}: android.permission.REQUEST_INSTALL_PACKAGES`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "No install-packages permission in the main manifest." };
+  },
+
+  "samsung.iap.billing-permission": async (ctx) => {
+    let usesIap = false;
+    let declaresBilling = false;
+    for (const [rel, text] of ctx.texts) {
+      if (debugPath(rel)) continue;
+      if (/com\.samsung\.android\.iap|IapHelper/.test(text)) usesIap = true;
+      if (rel.endsWith("AndroidManifest.xml") && text.includes("com.samsung.android.iap.permission.BILLING")) {
+        declaresBilling = true;
+      }
+    }
+    if (usesIap && !declaresBilling) {
+      return {
+        status: "fail",
+        detail: "Samsung IAP code is present and no AndroidManifest.xml declares com.samsung.android.iap.permission.BILLING.",
+      };
+    }
+    return {
+      status: "pass",
+      detail: usesIap ? "Samsung IAP billing permission is declared." : "No Samsung IAP code found.",
+    };
+  },
+
   "ship.scan.complete": async (ctx) => {
     if (ctx.truncated) {
       return { status: "fail", detail: `Stopped after ${ctx.files.length} files. Narrow the path you scan.` };
