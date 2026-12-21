@@ -41,6 +41,9 @@ test("a clean extension passes the automatic checks and stays blocked on open it
   assert.equal(status(report, "cws.mv3.remote-code"), "pass");
   assert.equal(status(report, "cws.permissions.unused"), "pass");
   assert.equal(status(report, "cws.metadata.listing"), "pass");
+  assert.equal(status(report, "cws.permissions.optional-runtime"), "pass");
+  assert.equal(status(report, "cws.permissions.net-request"), "pass");
+  assert.equal(status(report, "cws.permissions.sidepanel-offscreen"), "pass");
   assert.equal(report.verdict, "BLOCKED");
   assert.ok(report.counts.open > 0);
 });
@@ -56,6 +59,12 @@ test("a broken extension fails the store rules the code can see", async () => {
   assert.equal(status(report, "cws.permissions.broad-host"), "fail");
   assert.equal(status(report, "cws.metadata.listing"), "fail");
   assert.equal(status(report, "cws.code.obfuscated"), "fail");
+  assert.equal(status(report, "cws.permissions.optional-runtime"), "fail");
+  assert.match(report.items.find((item) => item.id === "cws.permissions.optional-runtime").detail, /geolocation/);
+  assert.equal(status(report, "cws.permissions.net-request"), "fail");
+  assert.match(report.items.find((item) => item.id === "cws.permissions.net-request").detail, /webRequestBlocking/);
+  assert.equal(status(report, "cws.permissions.sidepanel-offscreen"), "fail");
+  assert.match(report.items.find((item) => item.id === "cws.permissions.sidepanel-offscreen").detail, /side_panel\.default_path/);
   assert.equal(report.verdict, "BLOCKED");
 });
 
