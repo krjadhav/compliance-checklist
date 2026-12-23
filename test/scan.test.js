@@ -300,3 +300,22 @@ test("microsoft package identity, version, assets, and restricted capabilities",
   assert.equal(status(good, "ms.package.assets"), "pass");
   assert.equal(status(good, "ms.capabilities.restricted"), "pass");
 });
+
+test("shopify config, compliance webhooks, scopes, and GraphQL-only API", async () => {
+  const bad = await scan(fixture("shopify-bad"));
+  assert.deepEqual(bad.stores, ["shopify"]);
+  assert.equal(status(bad, "shopify.config.app-url"), "fail");
+  assert.equal(status(bad, "shopify.webhooks.compliance"), "fail");
+  assert.match(bad.items.find((item) => item.id === "shopify.webhooks.compliance").detail, /customers\/data_request/);
+  assert.equal(status(bad, "shopify.webhooks.uri"), "fail");
+  assert.equal(status(bad, "shopify.scopes.sensitive"), "fail");
+  assert.equal(status(bad, "shopify.api.graphql-only"), "fail");
+
+  const good = await scan(fixture("shopify-good"));
+  assert.deepEqual(good.stores, ["shopify"]);
+  assert.equal(status(good, "shopify.config.app-url"), "pass");
+  assert.equal(status(good, "shopify.webhooks.compliance"), "pass");
+  assert.equal(status(good, "shopify.webhooks.uri"), "pass");
+  assert.equal(status(good, "shopify.scopes.sensitive"), "pass");
+  assert.equal(status(good, "shopify.api.graphql-only"), "pass");
+});

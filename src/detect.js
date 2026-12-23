@@ -58,6 +58,14 @@ export function detectStores(ctx) {
       stores.add("amazon");
     }
     if (/(^|\/)Package\.appxmanifest$/i.test(rel) || rel.endsWith(".wapproj")) stores.add("microsoft");
+    if (/^shopify\.app(\..+)?\.toml$/.test(path.posix.basename(rel))) stores.add("shopify");
+    if (path.posix.basename(rel) === "package.json") {
+      const json = parseJson(text);
+      const deps = { ...(json?.dependencies || {}), ...(json?.devDependencies || {}) };
+      if (Object.keys(deps).some((name) => name.startsWith("@shopify/shopify-app") || name === "@shopify/cli")) {
+        stores.add("shopify");
+      }
+    }
     if (rel.endsWith("AppxManifest.xml") && text.includes("schemas.microsoft.com/appx/manifest")) stores.add("microsoft");
   }
   return [...stores].sort();

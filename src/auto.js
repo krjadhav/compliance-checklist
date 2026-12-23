@@ -1130,6 +1130,97 @@ export const autoChecks = {
     return { status: "pass", detail: "No restricted capability is declared." };
   },
 
+  "shopify.config.app-url": async (ctx) => {
+    const configs = shopifyConfigs(ctx);
+    if (configs.length === 0) {
+      return { status: "fail", detail: "No shopify.app.toml found. Attest pass only if the app is configured in the Dev Dashboard." };
+    }
+    const problems = [];
+    for (const item of configs) {
+      for (const key of ["name", "client_id", "application_url"]) {
+        if (!item.top[key]) problems.push(`${item.rel}: ${key} is missing`);
+      }
+      if (item.top.embedded == null) problems.push(`${item.rel}: embedded is missing`);
+      const url = item.top.application_url || "";
+      if (url && url !== "https://shopify.dev/apps/default-app-home") {
+        problems.push(...shopifyUrlProblems(item.rel, "application_url", url));
+      }
+      if (item.redirectUrls.length === 0) {
+        problems.push(`${item.rel}: [auth] redirect_urls is empty; at least one is required before the app is public`);
+      }
+      for (const redirect of item.redirectUrls) {
+        problems.push(...shopifyUrlProblems(item.rel, "redirect_urls", redirect));
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: configs.map((item) => item.rel).join(", ") };
+  },
+
+  "shopify.webhooks.compliance": async (ctx) => {
+    const configs = shopifyConfigs(ctx);
+    if (configs.length === 0) return { status: "fail", detail: "No shopify.app.toml found." };
+    const required = ["customers/data_request", "customers/redact", "shop/redact"];
+    const problems = [];
+    for (const item of configs) {
+      const missing = required.filter((topic) => !item.complianceTopics.includes(topic));
+      if (missing.length) problems.push(`${item.rel}: compliance_topics is missing ${missing.join(", ")}`);
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "All three mandatory compliance topics are subscribed in the config." };
+  },
+
+  "shopify.webhooks.uri": async (ctx) => {
+    const configs = shopifyConfigs(ctx);
+    if (configs.length === 0) return { status: "fail", detail: "No shopify.app.toml found." };
+    const problems = [];
+    for (const item of configs) {
+      if (item.webhookUris.length === 0) problems.push(`${item.rel}: no webhook subscription uri`);
+      for (const uri of item.webhookUris) {
+        if (!/^(https:\/\/|\/|pubsub:\/\/|arn:aws:events:)/.test(uri)) {
+          problems.push(`${item.rel}: webhook uri ${uri} is not https, a relative path, pubsub://, or an EventBridge ARN`);
+        }
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Webhook subscription URIs use a permitted form." };
+  },
+
+  "shopify.scopes.sensitive": async (ctx) => {
+    const configs = shopifyConfigs(ctx);
+    if (configs.length === 0) return { status: "fail", detail: "No shopify.app.toml found." };
+    const sensitive = [
+      "read_all_orders",
+      "write_payment_mandate",
+      "write_checkout_extensions_apis",
+      "read_advanced_dom_pixel_events",
+      "read_checkout_extensions_chat",
+    ];
+    const problems = [];
+    for (const item of configs) {
+      const seen = new Set();
+      for (const scope of item.scopes) {
+        if (seen.has(scope)) problems.push(`${item.rel}: scope ${scope} is declared twice`);
+        seen.add(scope);
+        if (sensitive.includes(scope)) problems.push(`${item.rel}: ${scope} needs a demonstrated need`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "No sensitive scope is declared." };
+  },
+
+  "shopify.api.graphql-only": async (ctx) => {
+    const problems = [];
+    const pattern = /admin\/api\/(?:\d{4}-\d{2}|unstable)\/(?!graphql\.json)[A-Za-z0-9_./-]+/g;
+    for (const [rel, text] of ctx.texts) {
+      if (!/\.(js|mjs|cjs|ts|tsx|jsx|rb|py|php)$/.test(rel) || debugPath(rel)) continue;
+      for (const match of text.matchAll(pattern)) {
+        problems.push(`${rel}:${lineOf(text, match.index)} REST Admin API ${match[0].slice(0, 80)}`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "No REST Admin API call found." };
+  },
+
   "ship.scan.complete": async (ctx) => {
     if (ctx.truncated) {
       return { status: "fail", detail: `Stopped after ${ctx.files.length} files. Narrow the path you scan.` };
@@ -1249,3 +1340,61 @@ function localhostFindings(ctx, extRe) {
 }
 
 export const autoIds = Object.keys(autoChecks);
+
+function tomlString(text, key) {
+  const match = text.match(new RegExp(`^\\s*${key}\\s*=\\s*"([^"]*)"`, "m"));
+  return match ? match[1] : "";
+}
+
+function tomlArray(text, key) {
+  const values = [];
+  const pattern = new RegExp(`${key}\\s*=\\s*\\[([^\\]]*)\\]`, "g");
+  for (const match of text.matchAll(pattern)) {
+    for (const item of match[1].matchAll(/"([^"]+)"/g)) values.push(item[1]);
+  }
+  return values;
+}
+
+function shopifyConfigs(ctx) {
+  const found = [];
+  for (const [rel, text] of ctx.texts) {
+    if (!/^shopify\.app(\..+)?\.toml$/.test(path.posix.basename(rel))) continue;
+    const topText = text.split(/^\s*\[/m)[0];
+    const embedded = topText.match(/^\s*embedded\s*=\s*(true|false)/m);
+    const scopes = tomlString(text, "scopes").split(",").map((scope) => scope.trim()).filter(Boolean);
+    found.push({
+      rel,
+      top: {
+        name: tomlString(topText, "name"),
+        client_id: tomlString(topText, "client_id"),
+        application_url: tomlString(topText, "application_url"),
+        embedded: embedded ? embedded[1] === "true" : null,
+      },
+      redirectUrls: tomlArray(text, "redirect_urls"),
+      complianceTopics: tomlArray(text, "compliance_topics"),
+      webhookUris: [...text.matchAll(/^\s*uri\s*=\s*"([^"]*)"/gm)].map((match) => match[1]),
+      scopes: [...scopes, ...tomlArray(text, "optional_scopes")],
+    });
+  }
+  found.sort((a, b) => a.rel.localeCompare(b.rel));
+  return found;
+}
+
+function shopifyUrlProblems(rel, key, value) {
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return [`${rel}: ${key} ${value} is not a valid URL`];
+  }
+  const problems = [];
+  if (url.protocol !== "https:") problems.push(`${rel}: ${key} ${value} is not https`);
+  if (["localhost", "127.0.0.1", "0.0.0.0"].includes(url.hostname)) {
+    problems.push(`${rel}: ${key} points at ${url.hostname}, not a production host`);
+  }
+  if (/shopify|example/i.test(url.hostname)) {
+    problems.push(`${rel}: ${key} domain ${url.hostname} must not include Shopify or Example`);
+  }
+  return problems;
+}
+
