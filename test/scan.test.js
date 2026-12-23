@@ -238,3 +238,84 @@ test("a plain Android project is not detected as Samsung Galaxy Store", async ()
   const samsung = await scan(fixture("samsung-good"));
   assert.ok(samsung.detected.includes("samsung"));
 });
+
+test("macos developer id, hardened runtime, entitlements, and notarization workflow", async () => {
+  const bad = await scan(fixture("macos-bad"));
+  assert.deepEqual(bad.stores, ["macos"]);
+  assert.equal(status(bad, "macos.signing.developer-id"), "fail");
+  assert.equal(status(bad, "macos.hardened-runtime.enabled"), "fail");
+  assert.equal(status(bad, "macos.entitlements.get-task-allow"), "fail");
+  assert.equal(status(bad, "macos.entitlements.exceptions"), "fail");
+  assert.equal(status(bad, "macos.bundle.info"), "fail");
+  assert.equal(status(bad, "macos.notarization.workflow"), "fail");
+  assert.match(bad.items.find((item) => item.id === "macos.notarization.workflow").detail, /altool/);
+
+  const good = await scan(fixture("macos-good"));
+  assert.deepEqual(good.stores, ["macos"]);
+  assert.equal(status(good, "macos.signing.developer-id"), "pass");
+  assert.equal(status(good, "macos.hardened-runtime.enabled"), "pass");
+  assert.equal(status(good, "macos.entitlements.get-task-allow"), "pass");
+  assert.equal(status(good, "macos.entitlements.exceptions"), "pass");
+  assert.equal(status(good, "macos.bundle.info"), "pass");
+  assert.equal(status(good, "macos.notarization.workflow"), "pass");
+});
+
+test("amazon target API, version, GMS dependence, 64-bit pairing, and legacy manifest tag", async () => {
+  const bad = await scan(fixture("amazon-bad"), { store: "amazon" });
+  assert.deepEqual(bad.stores, ["amazon"]);
+  assert.equal(status(bad, "amazon.target.api"), "fail");
+  assert.equal(status(bad, "amazon.version.declared"), "fail");
+  assert.equal(status(bad, "amazon.gms.dependence"), "fail");
+  assert.equal(status(bad, "amazon.native.64bit"), "fail");
+  assert.equal(status(bad, "amazon.manifest.legacy"), "fail");
+
+  const good = await scan(fixture("amazon-good"), { store: "amazon" });
+  assert.deepEqual(good.stores, ["amazon"]);
+  assert.equal(status(good, "amazon.target.api"), "pass");
+  assert.equal(status(good, "amazon.version.declared"), "pass");
+  assert.equal(status(good, "amazon.gms.dependence"), "pass");
+  assert.equal(status(good, "amazon.native.64bit"), "pass");
+  assert.equal(status(good, "amazon.manifest.legacy"), "pass");
+});
+
+test("a plain Android project is not detected as Amazon Appstore", async () => {
+  const play = await scan(fixture("play-good"));
+  assert.deepEqual(play.detected, ["google"]);
+  const amazon = await scan(fixture("amazon-good"));
+  assert.ok(amazon.detected.includes("amazon"));
+});
+
+test("microsoft package identity, version, assets, and restricted capabilities", async () => {
+  const bad = await scan(fixture("microsoft-bad"));
+  assert.deepEqual(bad.stores, ["microsoft"]);
+  assert.equal(status(bad, "ms.package.identity"), "fail");
+  assert.equal(status(bad, "ms.package.version"), "fail");
+  assert.equal(status(bad, "ms.package.assets"), "fail");
+  assert.equal(status(bad, "ms.capabilities.restricted"), "fail");
+
+  const good = await scan(fixture("microsoft-good"));
+  assert.deepEqual(good.stores, ["microsoft"]);
+  assert.equal(status(good, "ms.package.identity"), "pass");
+  assert.equal(status(good, "ms.package.version"), "pass");
+  assert.equal(status(good, "ms.package.assets"), "pass");
+  assert.equal(status(good, "ms.capabilities.restricted"), "pass");
+});
+
+test("shopify config, compliance webhooks, scopes, and GraphQL-only API", async () => {
+  const bad = await scan(fixture("shopify-bad"));
+  assert.deepEqual(bad.stores, ["shopify"]);
+  assert.equal(status(bad, "shopify.config.app-url"), "fail");
+  assert.equal(status(bad, "shopify.webhooks.compliance"), "fail");
+  assert.match(bad.items.find((item) => item.id === "shopify.webhooks.compliance").detail, /customers\/data_request/);
+  assert.equal(status(bad, "shopify.webhooks.uri"), "fail");
+  assert.equal(status(bad, "shopify.scopes.sensitive"), "fail");
+  assert.equal(status(bad, "shopify.api.graphql-only"), "fail");
+
+  const good = await scan(fixture("shopify-good"));
+  assert.deepEqual(good.stores, ["shopify"]);
+  assert.equal(status(good, "shopify.config.app-url"), "pass");
+  assert.equal(status(good, "shopify.webhooks.compliance"), "pass");
+  assert.equal(status(good, "shopify.webhooks.uri"), "pass");
+  assert.equal(status(good, "shopify.scopes.sensitive"), "pass");
+  assert.equal(status(good, "shopify.api.graphql-only"), "pass");
+});

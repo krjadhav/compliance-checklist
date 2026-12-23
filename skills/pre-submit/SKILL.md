@@ -1,6 +1,6 @@
 ---
 name: pre-submit
-description: "Checks an iOS app, an Android app, a Chrome extension, or a Firefox add-on before store upload. Use when the user is about to submit, ship, publish, or upload to the App Store, Google Play, the Chrome Web Store, Firefox Add-ons, or the Samsung Galaxy Store, or asks for a compliance check or pre-submit scan."
+description: "Checks an iOS app, an Android app, a Windows app, a macOS app, a Chrome extension, a Firefox add-on, or a Shopify app before store upload or direct distribution. Use when the user is about to submit, ship, publish, or upload to the App Store, Google Play, the Chrome Web Store, Firefox Add-ons, the Samsung Galaxy Store, the Amazon Appstore, the Microsoft Store, or the Shopify App Store, notarize a Mac app, or asks for a compliance check or pre-submit scan."
 ---
 
 # Pre-submit
@@ -11,15 +11,19 @@ Read the one platform file that matches the store, then run the loop below.
 
 - Chrome Web Store: [chrome-web-store.md](chrome-web-store.md), `--store chrome`
 - Firefox Add-ons: [firefox-add-ons.md](firefox-add-ons.md), `--store firefox`
+- Microsoft Store: [microsoft-store.md](microsoft-store.md), `--store microsoft`
 - App Store: [app-store.md](app-store.md), `--store apple`
 - Google Play: [google-play.md](google-play.md), `--store google`
 - Samsung Galaxy Store: [samsung-galaxy-store.md](samsung-galaxy-store.md), `--store samsung`
+- macOS notarization: [macos-notarization.md](macos-notarization.md), `--store macos`
+- Amazon Appstore: [amazon-appstore.md](amazon-appstore.md), `--store amazon`
+- Shopify App Store: [shopify-app-store.md](shopify-app-store.md), `--store shopify`
 
 Finish one platform before you start the next. Omit `--store` when the folder contains more than one kind of project and you want every detected store.
 
 A manifest with `browser_specific_settings.gecko` is detected as Firefox. Pass `--store chrome` when that package is the one you will upload to the Chrome Web Store. A `shopify.app.toml` is detected as a Shopify app.
 
-An Android project is detected as Google Play. Galaxy Store is detected only from Samsung IAP or Galaxy Store tooling markers, so pass `--store samsung` for a Galaxy Store upload.
+An Android project is detected as Google Play. Galaxy Store is detected only from Samsung IAP or Galaxy Store tooling markers, and the Amazon Appstore only from Amazon Appstore SDK markers, so pass `--store samsung` or `--store amazon` for those uploads. A `Package.appxmanifest` is detected as Microsoft Store; pass `--store microsoft` for an EXE/MSI submission with no package manifest.
 
 Copy this list and keep it until the scan exits 0:
 
