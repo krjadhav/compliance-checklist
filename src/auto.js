@@ -602,6 +602,46 @@ export const autoChecks = {
     return { status: "pass", detail: "Export compliance is answered in the project." };
   },
 
+
+  "apple.privacy.manifest-consistency": async (ctx) => {
+    const manifests = [...ctx.texts.entries()].filter(([rel]) => rel.endsWith("PrivacyInfo.xcprivacy"));
+    if (manifests.length === 0) {
+      return { status: "pass", detail: "No PrivacyInfo.xcprivacy in the project to check for consistency." };
+    }
+    const problems = [];
+    for (const [rel, text] of manifests) {
+      const tracking = text.match(/<key>NSPrivacyTracking<\/key>\s*<(true|false)\/>/);
+      const trackingOn = tracking?.[1] === "true";
+      const domainsBlock = text.match(/<key>NSPrivacyTrackingDomains<\/key>\s*<array>([\s\S]*?)<\/array>/);
+      const domains = domainsBlock ? [...domainsBlock[1].matchAll(/<string>([^<]+)<\/string>/g)].map((m) => m[1]) : [];
+      if (trackingOn && domains.length === 0) {
+        problems.push(`${rel}: NSPrivacyTracking is true but NSPrivacyTrackingDomains is empty or missing`);
+      }
+      if (!trackingOn && domains.length > 0) {
+        problems.push(`${rel}: NSPrivacyTrackingDomains lists ${domains.join(", ")} but NSPrivacyTracking is not true`);
+      }
+      const entries = text.split("<key>NSPrivacyCollectedDataType</key>").slice(1);
+      entries.forEach((entry, index) => {
+        const label = `${rel}: collected data entry ${index + 1}`;
+        if (!entry.includes("<key>NSPrivacyCollectedDataTypeLinked</key>")) {
+          problems.push(`${label} is missing NSPrivacyCollectedDataTypeLinked`);
+        }
+        const entryTracking = entry.match(/<key>NSPrivacyCollectedDataTypeTracking<\/key>\s*<(true|false)\/>/);
+        if (!entryTracking) {
+          problems.push(`${label} is missing NSPrivacyCollectedDataTypeTracking`);
+        } else if (entryTracking[1] === "true" && !trackingOn) {
+          problems.push(`${label} tracks but NSPrivacyTracking is not true`);
+        }
+        if (!entry.includes("<key>NSPrivacyCollectedDataTypePurposes</key>")
+          || !/NSPrivacyCollectedDataTypePurpose[A-Za-z]+/.test(entry)) {
+          problems.push(`${label} has no NSPrivacyCollectedDataTypePurposes values`);
+        }
+      });
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Privacy manifests are internally consistent." };
+  },
+
   "apple.review.localhost": async (ctx) => localhostFindings(ctx, appleSourceExt),
 
   "apple.metadata.placeholder": async (ctx) => {
