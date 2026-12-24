@@ -34,11 +34,13 @@ export function detectStores(ctx) {
         else stores.add("chrome");
       }
     }
-    if (rel.endsWith("Info.plist") && text.includes("<key>CFBundleIdentifier</key>")) {
+    if (rel.endsWith("Info.plist") && text.includes("com.apple.Safari.web-extension")) stores.add("safari");
+    else if (rel.endsWith("Info.plist") && text.includes("<key>CFBundleIdentifier</key>")) {
       // LSMinimumSystemVersion is the macOS bundle key; iOS uses MinimumOSVersion.
       if (text.includes("<key>LSMinimumSystemVersion</key>")) stores.add("macos");
       else stores.add("apple");
     }
+    if (/SafariWebExtensionHandler/.test(text)) stores.add("safari");
     if (rel.endsWith("app.json")) {
       const json = parseJson(text);
       if (json?.expo?.ios || json?.ios) stores.add("apple");
@@ -48,13 +50,19 @@ export function detectStores(ctx) {
       stores.add("google");
     }
     if (rel.endsWith("AndroidManifest.xml")) stores.add("google");
-    // Galaxy Store has no manifest marker of its own: an ordinary Android
-    // project is Google Play until Samsung-specific code says otherwise.
-    // Detect Samsung only from explicit Samsung IAP or Galaxy Store tooling
-    // markers, and let --store samsung cover the rest.
+    // Galaxy Store and the Amazon Appstore have no manifest marker of
+    // their own: an ordinary Android project is Google Play until
+    // store-specific code says otherwise. Detect them only from explicit
+    // Samsung IAP / Galaxy Store tooling or Amazon Appstore SDK markers,
+    // and let --store samsung / --store amazon cover the rest.
     if (/com\.samsung\.android\.iap|galaxy_store_upload_apk|seller\.samsungapps\.com/.test(text)) {
       stores.add("samsung");
     }
+    if (/com\.amazon\.device|com\.amazon\.android|com\.amazon\.category\.main|<uses-amzn-sdk/.test(text)) {
+      stores.add("amazon");
+    }
+    if (/(^|\/)Package\.appxmanifest$/i.test(rel) || rel.endsWith(".wapproj")) stores.add("microsoft");
+    if (rel.endsWith("AppxManifest.xml") && text.includes("schemas.microsoft.com/appx/manifest")) stores.add("microsoft");
   }
   return [...stores].sort();
 }

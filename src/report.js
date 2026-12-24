@@ -7,6 +7,10 @@ const STORE_LABEL = {
   google: "Google Play",
   firefox: "Firefox Add-ons",
   samsung: "Samsung Galaxy Store",
+  macos: "macOS notarization",
+  amazon: "Amazon Appstore",
+  microsoft: "Microsoft Store",
+  safari: "Safari web extensions",
   ship: "Every store",
 };
 
@@ -45,8 +49,8 @@ export function renderText(report, { verbose = false } = {}) {
     "",
   ];
   if (report.verdict === "NOT_CHECKED") {
-    lines.push("No Chrome or Firefox extension, iOS app, or Android app was found in that folder.");
-    lines.push("Point the command at the project, or pass --store chrome, apple, google, firefox, or samsung.");
+    lines.push("No Chrome, Firefox, or Safari extension, iOS app, Android app, macOS app, or Windows app was found in that folder.");
+    lines.push("Point the command at the project, or pass --store chrome, apple, google, firefox, samsung, macos, amazon, microsoft, or safari.");
     return lines.join("\n");
   }
 
@@ -103,7 +107,7 @@ ${blocks || "<p>Nothing is open.</p>"}`;
 
 export function renderCatalogPage(version) {
   let body = `<p>Install one platform skill, or <code>pre-submit</code> for every store. The scanner enforces this list. A clear run means this checklist is done. The store can still reject the submission.</p>`;
-  for (const store of ["chrome", "firefox", "apple", "google", "samsung", "ship"]) {
+  for (const store of ["chrome", "firefox", "microsoft", "apple", "google", "samsung", "macos", "amazon", "safari", "ship"]) {
     body += `<h2>${STORE_LABEL[store]}</h2>`;
     for (const group of groupedChecks(store)) {
       body += `<h3>${escapeHtml(group.name)}</h3>`;

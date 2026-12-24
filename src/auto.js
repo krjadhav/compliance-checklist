@@ -172,6 +172,37 @@ function noManifest() {
   return { status: "fail", detail: "No manifest.json with a numeric manifest_version." };
 }
 
+function windowsManifests(ctx) {
+  const found = [];
+  for (const [rel, text] of ctx.texts) {
+    const base = path.posix.basename(rel).toLowerCase();
+    if (base !== "package.appxmanifest" && base !== "appxmanifest.xml") continue;
+    if (!/<Package[\s>]/.test(text)) continue;
+    found.push({ rel, dir: path.posix.dirname(rel) === "." ? "" : path.posix.dirname(rel), text });
+  }
+  found.sort((a, b) => a.rel.split("/").length - b.rel.split("/").length || a.rel.localeCompare(b.rel));
+  return found;
+}
+
+function xmlAttr(tag, name) {
+  const match = tag.match(new RegExp(`\\b${name}\\s*=\\s*"([^"]*)"`));
+  return match ? match[1] : "";
+}
+
+function xmlTag(text, name) {
+  const match = text.match(new RegExp(`<(?:[A-Za-z0-9]+:)?${name}\\b[^>]*>`));
+  return match ? match[0] : "";
+}
+
+function xmlText(text, name) {
+  const match = text.match(new RegExp(`<(?:[A-Za-z0-9]+:)?${name}\\b[^>]*>([^<]*)<`));
+  return match ? match[1].trim() : "";
+}
+
+function noWindowsManifest() {
+  return { status: "fail", detail: "No Package.appxmanifest found. Attest the EXE/MSI route if that is the submission." };
+}
+
 export const autoChecks = {
   "cws.manifest.valid": async (ctx) => {
     const manifests = chromeManifests(ctx);
@@ -733,6 +764,512 @@ export const autoChecks = {
     return { status: "pass", detail: "No sensitive permission signal in the main manifest." };
   },
 
+  "samsung.target.api": async (ctx) => {
+    const targets = [];
+    const mins = [];
+    for (const [rel, text] of ctx.texts) {
+      if (debugPath(rel)) continue;
+      if (!/gradle|xml|kts|properties/.test(rel)) continue;
+      for (const match of text.matchAll(/targetSdk(?:Version)?\s*=?\s*(\d+)/g)) {
+        targets.push({ rel, value: Number(match[1]), line: lineOf(text, match.index) });
+      }
+      for (const match of text.matchAll(/android:targetSdkVersion="(\d+)"/g)) {
+        targets.push({ rel, value: Number(match[1]), line: lineOf(text, match.index) });
+      }
+      for (const match of text.matchAll(/minSdk(?:Version)?\s*=?\s*(\d+)/g)) {
+        mins.push({ rel, value: Number(match[1]), line: lineOf(text, match.index) });
+      }
+      for (const match of text.matchAll(/android:minSdkVersion="(\d+)"/g)) {
+        mins.push({ rel, value: Number(match[1]), line: lineOf(text, match.index) });
+      }
+    }
+    const values = targets.length ? targets : mins;
+    if (values.length === 0) {
+      return {
+        status: "fail",
+        detail: "No numeric targetSdk or minSdk. Galaxy Store registration needs API 26 or higher.",
+      };
+    }
+    const low = values.filter((item) => item.value < 26);
+    if (low.length) {
+      return {
+        status: "fail",
+        detail: low.map((item) => `${item.rel}:${item.line} declares API ${item.value}`).join("\n"),
+      };
+    }
+    return { status: "pass", detail: `Declared API level ${Math.min(...values.map((item) => item.value))} or higher.` };
+  },
+  "samsung.release.debuggable": async (ctx) => {
+    const problems = [];
+    for (const [rel, text] of ctx.texts) {
+      if (debugPath(rel)) continue;
+      if (rel.endsWith("AndroidManifest.xml") && /android:debuggable="true"/.test(text)) {
+        problems.push(`${rel}: android:debuggable="true"`);
+      }
+      if (/\.gradle|\.kts$/.test(rel)) {
+        const match = text.match(/release\s*\{[^}]*debuggable\s*=?\s*true/);
+        if (match) problems.push(`${rel}:${lineOf(text, match.index)} release debuggable true`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Release is not debuggable." };
+  },
+  "samsung.install.packages": async (ctx) => {
+    const problems = [];
+    for (const [rel, text] of ctx.texts) {
+      if (!rel.endsWith("AndroidManifest.xml") || debugPath(rel)) continue;
+      if (text.includes("android.permission.REQUEST_INSTALL_PACKAGES")) {
+        problems.push(`${rel}: android.permission.REQUEST_INSTALL_PACKAGES`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "No install-packages permission in the main manifest." };
+  },
+  "samsung.iap.billing-permission": async (ctx) => {
+    let usesIap = false;
+    let declaresBilling = false;
+    for (const [rel, text] of ctx.texts) {
+      if (debugPath(rel)) continue;
+      if (/com\.samsung\.android\.iap|IapHelper/.test(text)) usesIap = true;
+      if (rel.endsWith("AndroidManifest.xml") && text.includes("com.samsung.android.iap.permission.BILLING")) {
+        declaresBilling = true;
+      }
+    }
+    if (usesIap && !declaresBilling) {
+      return {
+        status: "fail",
+        detail: "Samsung IAP code is present and no AndroidManifest.xml declares com.samsung.android.iap.permission.BILLING.",
+      };
+    }
+    return {
+      status: "pass",
+      detail: usesIap ? "Samsung IAP billing permission is declared." : "No Samsung IAP code found.",
+    };
+  },
+  "macos.signing.developer-id": async (ctx) => {
+    const problems = [];
+    let developerId = false;
+    for (const [rel, text] of ctx.texts) {
+      if (!/\.(pbxproj|xcconfig|sh|zsh|bash|yml|yaml|txt|json)$/.test(rel)) continue;
+      if (/Developer ID (Application|Installer)/.test(text)) developerId = true;
+      for (const match of text.matchAll(/CODE_SIGN_IDENTITY[^=\n]*=\s*"?([^";\n]+)"?/g)) {
+        const identity = match[1].trim();
+        if (/^(Apple Development|Mac Distribution|3rd Party Mac Developer|iPhone|Apple Distribution|-)/.test(identity)) {
+          problems.push(`${rel}:${lineOf(text, match.index)} CODE_SIGN_IDENTITY is ${identity}`);
+        }
+      }
+      for (const match of text.matchAll(/codesign\b[^\n]*--sign\s+(?:"([^"]+)"|'([^']+)'|(\S+))/g)) {
+        const identity = match[1] || match[2] || match[3];
+        if (identity === "-" || /^(Apple Development|Mac Distribution|3rd Party Mac Developer)/.test(identity)) {
+          problems.push(`${rel}:${lineOf(text, match.index)} codesign --sign ${identity}`);
+        }
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    if (!developerId) {
+      return { status: "fail", detail: "No Developer ID Application or Developer ID Installer identity found in the project or release scripts. Attest with the Authority line from codesign -dv if Xcode automatic signing supplies it." };
+    }
+    return { status: "pass", detail: "Release signing names a Developer ID identity." };
+  },
+  "macos.hardened-runtime.enabled": async (ctx) => {
+    let enabled = false;
+    const problems = [];
+    for (const [rel, text] of ctx.texts) {
+      if (/ENABLE_HARDENED_RUNTIME\s*=\s*YES/.test(text)) enabled = true;
+      if (/--options[= ]runtime\b/.test(text)) enabled = true;
+      for (const match of text.matchAll(/ENABLE_HARDENED_RUNTIME\s*=\s*NO/g)) {
+        problems.push(`${rel}:${lineOf(text, match.index)} ENABLE_HARDENED_RUNTIME = NO`);
+      }
+    }
+    if (enabled && problems.length === 0) return { status: "pass", detail: "Hardened Runtime is enabled in the project or release script." };
+    if (problems.length && !enabled) return { status: "fail", detail: joinProblems(problems) };
+    if (problems.length) return { status: "fail", detail: `${joinProblems(problems)}\nOne target disables Hardened Runtime while another enables it. Attest only if the disabled target is not shipped.` };
+    return { status: "fail", detail: "No ENABLE_HARDENED_RUNTIME = YES or codesign --options runtime found. Attest with codesign -dv output showing the runtime flag if the setting lives outside the repo." };
+  },
+  "macos.entitlements.get-task-allow": async (ctx) => {
+    const problems = [];
+    for (const [rel, text] of ctx.texts) {
+      if (!/\.(entitlements|plist)$/.test(rel)) continue;
+      const pattern = /<key>com\.apple\.security\.get-task-allow<\/key>\s*<(true)\s*\/>/g;
+      for (const match of text.matchAll(pattern)) {
+        problems.push(`${rel}:${lineOf(text, match.index)} com.apple.security.get-task-allow is true`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "No entitlements file enables get-task-allow." };
+  },
+  "macos.entitlements.exceptions": async (ctx) => {
+    const exceptions = [
+      "com.apple.security.cs.allow-unsigned-executable-memory",
+      "com.apple.security.cs.disable-library-validation",
+      "com.apple.security.cs.allow-dyld-environment-variables",
+      "com.apple.security.cs.disable-executable-memory-protection",
+    ];
+    const problems = [];
+    for (const [rel, text] of ctx.texts) {
+      if (!/\.(entitlements|plist)$/.test(rel)) continue;
+      for (const key of exceptions) {
+        const pattern = new RegExp(`<key>${key.replaceAll(".", "\\.")}</key>\\s*<true\\s*/>`);
+        const match = pattern.exec(text);
+        if (match) problems.push(`${rel}:${lineOf(text, match.index)} ${key} is true`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "No broad Hardened Runtime exception is enabled." };
+  },
+  "macos.bundle.info": async (ctx) => {
+    const plists = [...ctx.texts.entries()].filter(([rel]) => rel.endsWith("Info.plist"));
+    if (plists.length === 0) {
+      return { status: "fail", detail: "No Info.plist found. Attest naming the non-app deliverable (command-line tool, installer package) if this is not an app bundle." };
+    }
+    const problems = [];
+    for (const [rel, text] of plists) {
+      const map = plistStringMap(text);
+      if (!map.get("CFBundleIdentifier")) problems.push(`${rel}: CFBundleIdentifier is missing`);
+      if (!map.get("CFBundleShortVersionString") && !map.get("CFBundleVersion")) {
+        problems.push(`${rel}: CFBundleShortVersionString and CFBundleVersion are both missing`);
+      }
+      const minimum = map.get("LSMinimumSystemVersion");
+      if (!minimum) problems.push(`${rel}: LSMinimumSystemVersion is missing`);
+      else {
+        const [major, minor = 0] = minimum.split(".").map(Number);
+        if (!(major > 10 || (major === 10 && minor >= 9))) {
+          problems.push(`${rel}: LSMinimumSystemVersion ${minimum} is below the macOS 10.9 SDK floor`);
+        }
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Bundle identifier, version, and minimum macOS are declared." };
+  },
+  "macos.notarization.workflow": async (ctx) => {
+    let submit = false;
+    let staple = false;
+    const problems = [];
+    for (const [rel, text] of ctx.texts) {
+      if (!/\.(sh|zsh|bash|yml|yaml|txt|json|mjs|js)$/.test(rel)) continue;
+      if (/notarytool\s+submit/.test(text)) submit = true;
+      if (/stapler\s+staple/.test(text)) staple = true;
+      for (const match of text.matchAll(/altool[^\n]*--notarize-app/g)) {
+        problems.push(`${rel}:${lineOf(text, match.index)} altool --notarize-app is the deprecated notarization path; use notarytool`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    if (submit && staple) return { status: "pass", detail: "Release workflow submits with notarytool and staples the ticket." };
+    const missing = [!submit && "notarytool submit", !staple && "stapler staple"].filter(Boolean).join(" and ");
+    return { status: "fail", detail: `No ${missing} found in release scripts or CI config. Attest naming where the notarization workflow lives.` };
+  },
+  "amazon.target.api": async (ctx) => {
+    const values = [];
+    for (const [rel, text] of ctx.texts) {
+      if (debugPath(rel)) continue;
+      if (!/gradle|xml|kts|properties/.test(rel)) continue;
+      for (const match of text.matchAll(/targetSdk(?:Version)?\s*=?\s*(\d+)/g)) {
+        values.push({ rel, value: Number(match[1]), line: lineOf(text, match.index) });
+      }
+      for (const match of text.matchAll(/android:targetSdkVersion="(\d+)"/g)) {
+        values.push({ rel, value: Number(match[1]), line: lineOf(text, match.index) });
+      }
+    }
+    if (values.length === 0) {
+      return {
+        status: "fail",
+        detail: "No numeric targetSdk or targetSdkVersion. Fire OS 16 needs API 36; older Fire OS versions need less.",
+      };
+    }
+    const low = values.filter((item) => item.value < 36);
+    if (low.length) {
+      return {
+        status: "fail",
+        detail: `${low.map((item) => `${item.rel}:${item.line} targets API ${item.value}`).join("\n")}\nFire OS 16 needs API 36, Fire OS 14 needs API 34, Fire OS 8 needs API 30, Fire OS 7 needs API 28, Fire OS 6 needs API 25. Attest pass only when this binary targets Fire OS versions whose minimum it meets.`,
+      };
+    }
+    return { status: "pass", detail: `targetSdk ${Math.min(...values.map((item) => item.value))} or higher.` };
+  },
+  "amazon.version.declared": async (ctx) => {
+    let versionName = "";
+    let versionCode = false;
+    for (const [rel, text] of ctx.texts) {
+      if (debugPath(rel)) continue;
+      if (!/gradle|xml|kts|properties/.test(rel)) continue;
+      const nameMatch = text.match(/android:versionName="([^"]*)"/) || text.match(/versionName\s*=?\s*"([^"]*)"/);
+      if (nameMatch && !versionName) versionName = nameMatch[1];
+      if (/android:versionCode="\d+"/.test(text) || /versionCode\s*=?\s*\d+/.test(text)) versionCode = true;
+    }
+    const problems = [];
+    if (!versionName) problems.push("No versionName declared in the manifest or Gradle files.");
+    else if (versionName.length >= 50) problems.push(`versionName is ${versionName.length} characters; the Appstore needs fewer than 50.`);
+    if (!versionCode) problems.push("No numeric versionCode declared in the manifest or Gradle files.");
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: `versionName "${versionName}" and a versionCode are declared.` };
+  },
+  "amazon.gms.dependence": async (ctx) => {
+    const problems = [];
+    const patterns = [
+      { name: "Play Billing dependency", re: /com\.android\.billingclient:billing/ },
+      { name: "Google Play services dependency", re: /com\.google\.android\.gms:/ },
+      { name: "Google Play services meta-data", re: /com\.google\.android\.gms\.version/ },
+    ];
+    for (const [rel, text] of ctx.texts) {
+      if (debugPath(rel)) continue;
+      if (!/gradle|kts|xml|properties/.test(rel)) continue;
+      for (const pattern of patterns) {
+        const match = pattern.re.exec(text);
+        if (match) problems.push(`${rel}:${lineOf(text, match.index)} ${pattern.name}`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "No Play Billing or Google Play services dependency found." };
+  },
+  "amazon.native.64bit": async (ctx) => {
+    const so = ctx.files.filter((file) => file.name.endsWith(".so"));
+    if (so.length === 0) return { status: "pass", detail: "No native libraries." };
+    const namesIn = (abi) => new Set(
+      so.filter((file) => file.rel.split("/").includes(abi)).map((file) => file.name),
+    );
+    const arm64 = namesIn("arm64-v8a");
+    const problems = [];
+    for (const abi of ["armeabi-v7a", "armeabi"]) {
+      for (const name of namesIn(abi)) {
+        if (!arm64.has(name)) problems.push(`${name} has a ${abi} build and no arm64-v8a build`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Every 32-bit native library has an arm64-v8a counterpart." };
+  },
+  "amazon.manifest.legacy": async (ctx) => {
+    const problems = [];
+    for (const [rel, text] of ctx.texts) {
+      if (!rel.endsWith("AndroidManifest.xml") || debugPath(rel)) continue;
+      if (text.includes("<uses-amzn-sdk")) problems.push(`${rel}: uses-amzn-sdk`);
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "No legacy uses-amzn-sdk tag." };
+  },
+  "ms.package.identity": async (ctx) => {
+    const manifests = windowsManifests(ctx);
+    if (manifests.length === 0) return noWindowsManifest();
+    const problems = [];
+    for (const item of manifests) {
+      const identity = xmlTag(item.text, "Identity");
+      if (!xmlAttr(identity, "Name")) problems.push(`${item.rel}: Identity Name is missing`);
+      if (!xmlAttr(identity, "Publisher")) problems.push(`${item.rel}: Identity Publisher is missing`);
+      if (!xmlAttr(identity, "Version")) problems.push(`${item.rel}: Identity Version is missing`);
+      if (!xmlText(item.text, "DisplayName")) problems.push(`${item.rel}: Properties DisplayName is missing`);
+      if (!xmlText(item.text, "PublisherDisplayName")) problems.push(`${item.rel}: Properties PublisherDisplayName is missing`);
+      const app = xmlTag(item.text, "Application");
+      if (!app) problems.push(`${item.rel}: no Application element`);
+      else if (!xmlAttr(app, "Executable") && !xmlAttr(app, "EntryPoint")) {
+        problems.push(`${item.rel}: Application has neither Executable nor EntryPoint`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: manifests.map((item) => item.rel).join(", ") };
+  },
+  "ms.package.version": async (ctx) => {
+    const manifests = windowsManifests(ctx);
+    if (manifests.length === 0) return noWindowsManifest();
+    const problems = [];
+    for (const item of manifests) {
+      const version = xmlAttr(xmlTag(item.text, "Identity"), "Version");
+      const parts = version.split(".");
+      if (parts.length !== 4 || parts.some((part) => !/^\d+$/.test(part))) {
+        problems.push(`${item.rel}: version "${version}" is not four numeric parts`);
+        continue;
+      }
+      const nums = parts.map(Number);
+      if (nums[0] === 0) problems.push(`${item.rel}: version ${version} starts with 0`);
+      if (nums.some((num) => num > 65535)) problems.push(`${item.rel}: version ${version} has a part above 65535`);
+      if (nums[3] !== 0) problems.push(`${item.rel}: version ${version} does not end in .0, which the Store reserves`);
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Package version follows Store numbering." };
+  },
+  "ms.package.assets": async (ctx) => {
+    const manifests = windowsManifests(ctx);
+    if (manifests.length === 0) return noWindowsManifest();
+    const problems = [];
+    for (const item of manifests) {
+      const named = new Set();
+      const logo = xmlText(item.text, "Logo");
+      if (logo) named.add(logo);
+      const visual = xmlTag(item.text, "VisualElements");
+      for (const attr of ["Square150x150Logo", "Square44x44Logo", "Wide310x150Logo", "Square310x310Logo", "LockScreenLogo"]) {
+        const value = xmlAttr(visual, attr);
+        if (value) named.add(value);
+      }
+      if (named.size === 0) {
+        problems.push(`${item.rel}: no Logo or VisualElements image is named`);
+        continue;
+      }
+      const fileRels = ctx.files.map((file) => file.rel);
+      for (const asset of named) {
+        const clean = asset.replaceAll("\\", "/");
+        const stem = clean.replace(/\.[^.]+$/, "");
+        const found = fileRels.some((rel) => {
+          const local = item.dir && rel.startsWith(`${item.dir}/`) ? rel.slice(item.dir.length + 1) : rel;
+          return local === clean || local.startsWith(`${stem}.scale-`) || local.startsWith(`${stem}.targetsize-`);
+        });
+        if (!found) problems.push(`${item.rel}: asset ${clean} is not in the project`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Manifest logo assets exist." };
+  },
+  "ms.capabilities.restricted": async (ctx) => {
+    const manifests = windowsManifests(ctx);
+    if (manifests.length === 0) return noWindowsManifest();
+    const declared = [];
+    for (const item of manifests) {
+      for (const match of item.text.matchAll(/<(?:[A-Za-z0-9]+:)?Capability\b[^>]*\bName\s*=\s*"([^"]+)"/g)) {
+        if (match[0].includes("rescap:") || /^(runFullTrust|broadFileSystemAccess|allowElevation|unvirtualizedResources|packagedServices|localSystemServices|appLicensing|remoteSystem|inputInjectionBrokered|networkingVpnProvider|smbios|packageQuery|packageManagement|packageWriteRedirectionCompatibilityShim|storeLicenseManagement|appDiagnostics|appBroadcastServices|extendedBackgroundTaskTime|extendedExecutionUnconstrained|extendedExecutionCritical|confirmAppClose|oemPublic|oemDeployment|deviceManagement|deviceManagementWapSecurityPolicies|deviceManagementDmAccount|deviceManagementFoundation|dualSimTiles|enterpriseDataPolicy|enterpriseDeviceLockdown|previewUiComposition|previewStore|uiAutomation|userSystemId|graphicsCaptureProgrammatic|graphicsCaptureWithoutBorder|accessoryManager|screenDuplication|systemAIModels)$/.test(match[1])) {
+          declared.push(`${item.rel}: ${match[1]}`);
+        }
+      }
+    }
+    if (declared.length) {
+      return { status: "fail", detail: `Restricted capabilities need a Submission options explanation: ${joinProblems(declared)}` };
+    }
+    return { status: "pass", detail: "No restricted capability is declared." };
+  },
+
+
+  "safari.manifest.valid": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    for (const item of manifests) {
+      if (![2, 3].includes(item.json.manifest_version)) {
+        problems.push(`${item.rel} declares manifest_version ${item.json.manifest_version}`);
+      }
+      if (!String(item.json.name || "").trim()) problems.push(`${item.rel}: name is missing`);
+      if (!String(item.json.version || "").trim()) problems.push(`${item.rel}: version is missing`);
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: manifests.map((item) => item.rel).join(", ") };
+  },
+
+  "safari.manifest.files": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    for (const item of manifests) {
+      for (const fileRel of manifestPaths(item.json)) {
+        const found = existsExact(ctx, item.dir, fileRel);
+        if (!found.ok) problems.push(`${item.rel}: ${found.reason}`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Referenced files exist with matching case." };
+  },
+
+  "safari.code.remote": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    const scriptSrc = /<script\b[^>]*\bsrc\s*=\s*['"](?:https?:)?\/\/[^'"]+/gi;
+    const remoteImport = /\bimport\s*(?:[^'"]*from\s*)?\(?\s*['"]https?:\/\/[^'"]+/gi;
+    const importScripts = /importScripts\s*\(\s*['"]https?:\/\/[^'"]+/gi;
+    for (const item of manifests) {
+      const csp = JSON.stringify(item.json.content_security_policy || "");
+      if (/https?:\/\//.test(csp)) problems.push(`${item.rel}: content_security_policy allows a remote origin`);
+      for (const [rel, text] of ctx.texts) {
+        if (!under(item.dir, rel)) continue;
+        for (const match of text.matchAll(scriptSrc)) {
+          problems.push(`${rel}:${lineOf(text, match.index)} remote script ${match[0].slice(0, 120)}`);
+        }
+        for (const match of text.matchAll(remoteImport)) {
+          problems.push(`${rel}:${lineOf(text, match.index)} remote import`);
+        }
+        for (const match of text.matchAll(importScripts)) {
+          problems.push(`${rel}:${lineOf(text, match.index)} remote importScripts`);
+        }
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "No remote script URL in the extension." };
+  },
+
+  "safari.permissions.host": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    for (const item of manifests) {
+      const hosts = [
+        ...(item.json.host_permissions || []),
+        ...(item.json.permissions || []),
+      ];
+      for (const host of hosts) {
+        if (typeof host === "string" && BROAD_HOSTS.has(host)) {
+          problems.push(`${item.rel}: ${host} is requested up front; move it to optional_host_permissions`);
+        }
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "No all-sites host pattern is requested up front." };
+  },
+
+  "safari.permissions.unused": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    for (const item of manifests) {
+      const declared = [
+        ...(item.json.permissions || []),
+        ...(item.json.optional_permissions || []),
+      ].filter((name) => typeof name === "string" && PERMISSION_NEEDLES[name]);
+      const { blob } = textsUnder(ctx, item.dir, "manifest.json");
+      for (const name of declared) {
+        const needle = new RegExp(PERMISSION_NEEDLES[name].source.replace("chrome", "(?:chrome|browser)"));
+        if (!needle.test(blob)) {
+          problems.push(`${item.rel}: ${name} is declared and not called`);
+        }
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Declared API permissions that this scan knows are called." };
+  },
+
+  "safari.background.nonpersistent": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    for (const item of manifests) {
+      const bg = item.json.background || {};
+      if (bg.service_worker) continue;
+      if ((bg.page || (bg.scripts || []).length > 0) && bg.persistent !== false) {
+        problems.push(`${item.rel}: background is persistent; set persistent to false or use a service worker`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Background is non-persistent, a service worker, or absent." };
+  },
+
+  "safari.native-messaging.handler": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const declared = manifests.some((item) => (item.json.permissions || []).includes("nativeMessaging"));
+    const sends = [...ctx.texts.values()].some((text) => /sendNativeMessage/.test(text));
+    if (!declared && !sends) return { status: "pass", detail: "Native messaging is not used." };
+    const handler = [...ctx.texts.entries()].some(([rel, text]) => /SafariWebExtensionHandler/.test(text) && !rel.endsWith(".json"));
+    if (handler) return { status: "pass", detail: "A SafariWebExtensionHandler exists in the project." };
+    return { status: "fail", detail: "nativeMessaging is declared or sendNativeMessage is called, but no SafariWebExtensionHandler was found. Attest naming where the handler lives if it is outside this folder." };
+  },
+
+  "safari.manifest.metadata": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    for (const item of manifests) {
+      const description = String(item.json.description || "").trim();
+      if (description.length < 40) {
+        problems.push(`${item.rel}: description is shorter than a sentence (${description.length} characters)`);
+      }
+      const icons = item.json.icons && typeof item.json.icons === "object" ? Object.values(item.json.icons) : [];
+      if (icons.length === 0) problems.push(`${item.rel}: icons is missing`);
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Description and icon are present." };
+  },
   "ship.scan.complete": async (ctx) => {
     if (ctx.truncated) {
       return { status: "fail", detail: `Stopped after ${ctx.files.length} files. Narrow the path you scan.` };
