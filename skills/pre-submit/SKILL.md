@@ -1,6 +1,6 @@
 ---
 name: pre-submit
-description: "Checks an iOS app, an Android app, a Windows app, a macOS app, a Chrome extension, or a Firefox add-on before store upload or direct distribution. Use when the user is about to submit, ship, publish, or upload to the App Store, Google Play, the Chrome Web Store, Firefox Add-ons, the Samsung Galaxy Store, the Amazon Appstore, or the Microsoft Store, notarize a Mac app, or asks for a compliance check or pre-submit scan."
+description: "Checks an iOS app, an Android app, a Windows app, a macOS app, a Chrome extension, a Firefox add-on, or a Safari web extension before store upload or direct distribution. Use when the user is about to submit, ship, publish, or upload to the App Store, Google Play, the Chrome Web Store, Firefox Add-ons, the Samsung Galaxy Store, the Amazon Appstore, or the Microsoft Store, ship a Safari web extension, notarize a Mac app, or asks for a compliance check or pre-submit scan."
 ---
 
 # Pre-submit
@@ -17,12 +17,13 @@ Read the one platform file that matches the store, then run the loop below.
 - Samsung Galaxy Store: [samsung-galaxy-store.md](samsung-galaxy-store.md), `--store samsung`
 - macOS notarization: [macos-notarization.md](macos-notarization.md), `--store macos`
 - Amazon Appstore: [amazon-appstore.md](amazon-appstore.md), `--store amazon`
+- Safari web extensions: [safari-web-extensions.md](safari-web-extensions.md), `--store safari`
 
 Finish one platform before you start the next. Omit `--store` when the folder contains more than one kind of project and you want every detected store.
 
-A manifest with `browser_specific_settings.gecko` is detected as Firefox. Pass `--store chrome` when that package is the one you will upload to the Chrome Web Store.
+A manifest with `browser_specific_settings.gecko` is detected as Firefox, and one with `browser_specific_settings.safari` (or a `SafariWebExtensionHandler`) as Safari. Pass `--store chrome` when that package is the one you will upload to the Chrome Web Store.
 
-An Android project is detected as Google Play. Galaxy Store is detected only from Samsung IAP or Galaxy Store tooling markers, and the Amazon Appstore only from Amazon Appstore SDK markers, so pass `--store samsung` or `--store amazon` for those uploads. A `Package.appxmanifest` is detected as Microsoft Store; pass `--store microsoft` for an EXE/MSI submission with no package manifest.
+An Android project is detected as Google Play. Galaxy Store is detected only from Samsung IAP or Galaxy Store tooling markers, and the Amazon Appstore only from Amazon Appstore SDK markers, so pass `--store samsung` or `--store amazon` for those uploads. A `Package.appxmanifest` is detected as Microsoft Store; pass `--store microsoft` for an EXE/MSI submission with no package manifest. A Safari extension ships inside a containing app, so run the App Store skill on that app too: the safari checks cover the extension, not the whole listing.
 
 Copy this list and keep it until the scan exits 0:
 

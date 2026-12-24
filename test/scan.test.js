@@ -300,3 +300,28 @@ test("microsoft package identity, version, assets, and restricted capabilities",
   assert.equal(status(good, "ms.package.assets"), "pass");
   assert.equal(status(good, "ms.capabilities.restricted"), "pass");
 });
+
+test("safari manifest, host access, background, and native messaging", async () => {
+  const bad = await scan(fixture("safari-bad"));
+  assert.deepEqual(bad.stores, ["safari"]);
+  assert.equal(status(bad, "safari.manifest.valid"), "pass");
+  assert.equal(status(bad, "safari.manifest.files"), "fail");
+  assert.match(bad.items.find((item) => item.id === "safari.manifest.files").detail, /Background\.js/);
+  assert.equal(status(bad, "safari.code.remote"), "fail");
+  assert.equal(status(bad, "safari.permissions.host"), "fail");
+  assert.equal(status(bad, "safari.permissions.unused"), "fail");
+  assert.equal(status(bad, "safari.background.nonpersistent"), "fail");
+  assert.equal(status(bad, "safari.native-messaging.handler"), "fail");
+  assert.equal(status(bad, "safari.manifest.metadata"), "fail");
+
+  const good = await scan(fixture("safari-good"));
+  assert.deepEqual(good.stores, ["safari"]);
+  assert.equal(status(good, "safari.manifest.valid"), "pass");
+  assert.equal(status(good, "safari.manifest.files"), "pass");
+  assert.equal(status(good, "safari.code.remote"), "pass");
+  assert.equal(status(good, "safari.permissions.host"), "pass");
+  assert.equal(status(good, "safari.permissions.unused"), "pass");
+  assert.equal(status(good, "safari.background.nonpersistent"), "pass");
+  assert.equal(status(good, "safari.native-messaging.handler"), "pass");
+  assert.equal(status(good, "safari.manifest.metadata"), "pass");
+});

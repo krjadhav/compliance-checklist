@@ -64,6 +64,8 @@ function manifestPaths(json) {
   const paths = [];
   const bg = json.background || {};
   addPath(paths, bg.service_worker);
+  addPath(paths, bg.page);
+  for (const rule of json.declarative_net_request?.rule_resources || []) addPath(paths, rule.path);
   for (const script of bg.scripts || []) addPath(paths, script);
   for (const page of json.chrome_url_overrides ? Object.values(json.chrome_url_overrides) : []) {
     addPath(paths, page);
@@ -1130,6 +1132,144 @@ export const autoChecks = {
     return { status: "pass", detail: "No restricted capability is declared." };
   },
 
+
+  "safari.manifest.valid": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    for (const item of manifests) {
+      if (![2, 3].includes(item.json.manifest_version)) {
+        problems.push(`${item.rel} declares manifest_version ${item.json.manifest_version}`);
+      }
+      if (!String(item.json.name || "").trim()) problems.push(`${item.rel}: name is missing`);
+      if (!String(item.json.version || "").trim()) problems.push(`${item.rel}: version is missing`);
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: manifests.map((item) => item.rel).join(", ") };
+  },
+
+  "safari.manifest.files": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    for (const item of manifests) {
+      for (const fileRel of manifestPaths(item.json)) {
+        const found = existsExact(ctx, item.dir, fileRel);
+        if (!found.ok) problems.push(`${item.rel}: ${found.reason}`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Referenced files exist with matching case." };
+  },
+
+  "safari.code.remote": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    const scriptSrc = /<script\b[^>]*\bsrc\s*=\s*['"](?:https?:)?\/\/[^'"]+/gi;
+    const remoteImport = /\bimport\s*(?:[^'"]*from\s*)?\(?\s*['"]https?:\/\/[^'"]+/gi;
+    const importScripts = /importScripts\s*\(\s*['"]https?:\/\/[^'"]+/gi;
+    for (const item of manifests) {
+      const csp = JSON.stringify(item.json.content_security_policy || "");
+      if (/https?:\/\//.test(csp)) problems.push(`${item.rel}: content_security_policy allows a remote origin`);
+      for (const [rel, text] of ctx.texts) {
+        if (!under(item.dir, rel)) continue;
+        for (const match of text.matchAll(scriptSrc)) {
+          problems.push(`${rel}:${lineOf(text, match.index)} remote script ${match[0].slice(0, 120)}`);
+        }
+        for (const match of text.matchAll(remoteImport)) {
+          problems.push(`${rel}:${lineOf(text, match.index)} remote import`);
+        }
+        for (const match of text.matchAll(importScripts)) {
+          problems.push(`${rel}:${lineOf(text, match.index)} remote importScripts`);
+        }
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "No remote script URL in the extension." };
+  },
+
+  "safari.permissions.host": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    for (const item of manifests) {
+      const hosts = [
+        ...(item.json.host_permissions || []),
+        ...(item.json.permissions || []),
+      ];
+      for (const host of hosts) {
+        if (typeof host === "string" && BROAD_HOSTS.has(host)) {
+          problems.push(`${item.rel}: ${host} is requested up front; move it to optional_host_permissions`);
+        }
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "No all-sites host pattern is requested up front." };
+  },
+
+  "safari.permissions.unused": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    for (const item of manifests) {
+      const declared = [
+        ...(item.json.permissions || []),
+        ...(item.json.optional_permissions || []),
+      ].filter((name) => typeof name === "string" && PERMISSION_NEEDLES[name]);
+      const { blob } = textsUnder(ctx, item.dir, "manifest.json");
+      for (const name of declared) {
+        const needle = new RegExp(PERMISSION_NEEDLES[name].source.replace("chrome", "(?:chrome|browser)"));
+        if (!needle.test(blob)) {
+          problems.push(`${item.rel}: ${name} is declared and not called`);
+        }
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Declared API permissions that this scan knows are called." };
+  },
+
+  "safari.background.nonpersistent": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    for (const item of manifests) {
+      const bg = item.json.background || {};
+      if (bg.service_worker) continue;
+      if ((bg.page || (bg.scripts || []).length > 0) && bg.persistent !== false) {
+        problems.push(`${item.rel}: background is persistent; set persistent to false or use a service worker`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Background is non-persistent, a service worker, or absent." };
+  },
+
+  "safari.native-messaging.handler": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const declared = manifests.some((item) => (item.json.permissions || []).includes("nativeMessaging"));
+    const sends = [...ctx.texts.values()].some((text) => /sendNativeMessage/.test(text));
+    if (!declared && !sends) return { status: "pass", detail: "Native messaging is not used." };
+    const handler = [...ctx.texts.entries()].some(([rel, text]) => /SafariWebExtensionHandler/.test(text) && !rel.endsWith(".json"));
+    if (handler) return { status: "pass", detail: "A SafariWebExtensionHandler exists in the project." };
+    return { status: "fail", detail: "nativeMessaging is declared or sendNativeMessage is called, but no SafariWebExtensionHandler was found. Attest naming where the handler lives if it is outside this folder." };
+  },
+
+  "safari.manifest.metadata": async (ctx) => {
+    const manifests = chromeManifests(ctx);
+    if (manifests.length === 0) return noManifest();
+    const problems = [];
+    for (const item of manifests) {
+      const description = String(item.json.description || "").trim();
+      if (description.length < 40) {
+        problems.push(`${item.rel}: description is shorter than a sentence (${description.length} characters)`);
+      }
+      const icons = item.json.icons && typeof item.json.icons === "object" ? Object.values(item.json.icons) : [];
+      if (icons.length === 0) problems.push(`${item.rel}: icons is missing`);
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Description and icon are present." };
+  },
   "ship.scan.complete": async (ctx) => {
     if (ctx.truncated) {
       return { status: "fail", detail: `Stopped after ${ctx.files.length} files. Narrow the path you scan.` };

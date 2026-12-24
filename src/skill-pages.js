@@ -84,9 +84,19 @@ export const platforms = [
     look: "Read the release manifest, the Gradle build files, native libraries, and the Developer Console privacy, content rating, and supported-device sections.",
   },
 
+  {
+    file: "safari-web-extensions.md",
+    skill: "checking-safari-web-extensions",
+    store: "safari",
+    flag: "safari",
+    title: "Safari web extensions",
+    description: "Checks a Safari web extension and its containing app before App Store submission or Developer ID distribution. Use when the user is about to submit, publish, or upload a Safari extension, convert a Chrome or Firefox extension for Safari, or asks for a Safari extension compliance check.",
+    refuse: "Do not upload the containing app to App Store Connect or submit it for review while the verdict is BLOCKED.",
+    look: "Read manifest.json and the resources it names, the containing app and its extension handler, and the App Store Connect privacy answers and review notes. The containing app is also an App Store app, so its listing, privacy labels, and review notes must agree with this extension.",
+  },
 ];
 
-const UMBRELLA_DESCRIPTION = "Checks an iOS app, an Android app, a Windows app, a macOS app, a Chrome extension, or a Firefox add-on before store upload or direct distribution. Use when the user is about to submit, ship, publish, or upload to the App Store, Google Play, the Chrome Web Store, Firefox Add-ons, the Samsung Galaxy Store, the Amazon Appstore, or the Microsoft Store, notarize a Mac app, or asks for a compliance check or pre-submit scan.";
+const UMBRELLA_DESCRIPTION = "Checks an iOS app, an Android app, a Windows app, a macOS app, a Chrome extension, a Firefox add-on, or a Safari web extension before store upload or direct distribution. Use when the user is about to submit, ship, publish, or upload to the App Store, Google Play, the Chrome Web Store, Firefox Add-ons, the Samsung Galaxy Store, the Amazon Appstore, or the Microsoft Store, ship a Safari web extension, notarize a Mac app, or asks for a compliance check or pre-submit scan.";
 
 function command(layout) {
   return layout === "pack" ? "node scripts/pre-submit.mjs" : "node bin/pre-submit.mjs";
@@ -186,7 +196,7 @@ ${links}
 
 Finish one platform before you start the next. Omit \`--store\` when the folder contains more than one kind of project and you want every detected store.
 
-A manifest with \`browser_specific_settings.gecko\` is detected as Firefox. Pass \`--store chrome\` when that package is the one you will upload to the Chrome Web Store.\n\nAn Android project is detected as Google Play. Galaxy Store is detected only from Samsung IAP or Galaxy Store tooling markers, and the Amazon Appstore only from Amazon Appstore SDK markers, so pass \`--store samsung\` or \`--store amazon\` for those uploads. A \`Package.appxmanifest\` is detected as Microsoft Store; pass \`--store microsoft\` for an EXE/MSI submission with no package manifest.
+A manifest with \`browser_specific_settings.gecko\` is detected as Firefox, and one with \`browser_specific_settings.safari\` (or a \`SafariWebExtensionHandler\`) as Safari. Pass \`--store chrome\` when that package is the one you will upload to the Chrome Web Store.\n\nAn Android project is detected as Google Play. Galaxy Store is detected only from Samsung IAP or Galaxy Store tooling markers, and the Amazon Appstore only from Amazon Appstore SDK markers, so pass \`--store samsung\` or \`--store amazon\` for those uploads. A \`Package.appxmanifest\` is detected as Microsoft Store; pass \`--store microsoft\` for an EXE/MSI submission with no package manifest. A Safari extension ships inside a containing app, so run the App Store skill on that app too: the safari checks cover the extension, not the whole listing.
 
 ${renderLoop(null, layout)}
 `;
