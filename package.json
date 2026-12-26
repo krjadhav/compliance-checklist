@@ -1,7 +1,7 @@
 {
   "name": "compliance-checklist",
   "version": "0.4.1",
-  "description": "Agent skill that runs a store submission checklist before an App Store, Google Play, Chrome Web Store, Firefox Add-ons, or Samsung Galaxy Store upload.",
+  "description": "Agent skill that runs a store submission checklist before an App Store, Google Play, Chrome Web Store, Firefox Add-ons, Samsung Galaxy Store, Amazon Appstore, Microsoft Store, or WordPress.org Plugins upload, or macOS direct distribution.",
   "type": "module",
   "bin": {
     "pre-submit": "./bin/pre-submit.mjs"
