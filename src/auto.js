@@ -182,6 +182,18 @@ function windowsManifests(ctx) {
   return found;
 }
 
+function vscodeManifests(ctx) {
+  const found = [];
+  for (const [rel, text] of ctx.texts) {
+    if (path.posix.basename(rel) !== "package.json") continue;
+    const json = parseJson(text);
+    if (!json || typeof json.engines?.vscode !== "string") continue;
+    found.push({ rel, dir: path.posix.dirname(rel) === "." ? "" : path.posix.dirname(rel), json });
+  }
+  found.sort((a, b) => a.rel.split("/").length - b.rel.split("/").length || a.rel.localeCompare(b.rel));
+  return found;
+}
+
 function xmlAttr(tag, name) {
   const match = tag.match(new RegExp(`\\b${name}\\s*=\\s*"([^"]*)"`));
   return match ? match[1] : "";
@@ -200,6 +212,18 @@ function xmlText(text, name) {
 function noWindowsManifest() {
   return { status: "fail", detail: "No Package.appxmanifest found. Attest the EXE/MSI route if that is the submission." };
 }
+function noVscode() {
+  return { status: "fail", detail: "No package.json with engines.vscode." };
+}
+
+// Extension-manifest reference list, plus AI/Azure/Chat from the Marketplace
+// categories documentation; the two official lists differ (see PR notes).
+const VSCODE_CATEGORIES = new Set([
+  "Programming Languages", "Snippets", "Linters", "Themes", "Debuggers",
+  "Formatters", "Keymaps", "SCM Providers", "Other", "Extension Packs",
+  "Language Packs", "Data Science", "Machine Learning", "Visualization",
+  "Notebooks", "Education", "Testing", "AI", "Azure", "Chat",
+]);
 
 export const autoChecks = {
   "cws.manifest.valid": async (ctx) => {
@@ -1128,6 +1152,208 @@ export const autoChecks = {
       return { status: "fail", detail: `Restricted capabilities need a Submission options explanation: ${joinProblems(declared)}` };
     }
     return { status: "pass", detail: "No restricted capability is declared." };
+  },
+  "vscode.manifest.required": async (ctx) => {
+    const exts = vscodeManifests(ctx);
+    if (exts.length === 0) return noVscode();
+    const problems = [];
+    for (const item of exts) {
+      const { json } = item;
+      if (typeof json.name !== "string" || !/^[a-z0-9][a-z0-9-]*$/.test(json.name)) {
+        problems.push(`${item.rel}: name must be all lowercase with no spaces`);
+      }
+      if (typeof json.version !== "string" || !/^\d+\.\d+\.\d+$/.test(json.version)) {
+        problems.push(`${item.rel}: version must be major.minor.patch, got ${JSON.stringify(json.version)}`);
+      }
+      if (typeof json.publisher !== "string" || !json.publisher.trim()) {
+        problems.push(`${item.rel}: publisher is missing`);
+      }
+      const engine = json.engines?.vscode;
+      if (typeof engine !== "string" || !engine.trim() || engine.trim() === "*") {
+        problems.push(`${item.rel}: engines.vscode must be a bounded range, not *`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: exts.map((item) => `${item.json.publisher}.${item.json.name}@${item.json.version}`).join(", ") };
+  },
+
+  "vscode.manifest.entry": async (ctx) => {
+    const exts = vscodeManifests(ctx);
+    if (exts.length === 0) return noVscode();
+    const problems = [];
+    for (const item of exts) {
+      const { json } = item;
+      const entries = [json.main, json.browser].filter((value) => typeof value === "string" && value);
+      const contributes = json.contributes && typeof json.contributes === "object" ? json.contributes : {};
+      const pack = Array.isArray(json.extensionPack) && json.extensionPack.length > 0;
+      if (entries.length === 0 && Object.keys(contributes).length === 0 && !pack) {
+        problems.push(`${item.rel}: no main, browser, contributes, or extensionPack`);
+      }
+      for (const entry of entries) {
+        const clean = entry.replace(/^\.\//, "");
+        const candidates = /\.[a-z]+$/i.test(clean) ? [clean] : [clean, `${clean}.js`, `${clean}.cjs`, `${clean}.mjs`];
+        // The walker skips build-output directories (out/, dist/, build/),
+        // so an entry point there cannot be verified from the file list.
+        const inBuildOutput = ["out", "dist", "build"].includes(clean.split("/")[0]);
+        if (!inBuildOutput && !candidates.some((candidate) => existsExact(ctx, item.dir, candidate).ok)) {
+          problems.push(`${item.rel}: entry point ${entry} is not in the package`);
+        }
+      }
+      for (const key of ["grammars", "snippets", "themes", "iconThemes", "languages"]) {
+        for (const entry of Array.isArray(contributes[key]) ? contributes[key] : []) {
+          if (typeof entry?.path !== "string") continue;
+          const found = existsExact(ctx, item.dir, entry.path.replace(/^\.\//, ""));
+          if (!found.ok) problems.push(`${item.rel}: contributes.${key} ${found.reason}`);
+        }
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Entry points and contribution paths exist." };
+  },
+
+  "vscode.api.proposed": async (ctx) => {
+    const exts = vscodeManifests(ctx);
+    if (exts.length === 0) return noVscode();
+    const problems = exts
+      .filter((item) => Array.isArray(item.json.enabledApiProposals) && item.json.enabledApiProposals.length > 0)
+      .map((item) => `${item.rel}: enabledApiProposals ${item.json.enabledApiProposals.join(", ")}`);
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "No proposed API is enabled." };
+  },
+
+  "vscode.package.vscodeignore": async (ctx) => {
+    const exts = vscodeManifests(ctx);
+    if (exts.length === 0) return noVscode();
+    const problems = [];
+    for (const item of exts) {
+      const rel = item.dir ? `${item.dir}/.vscodeignore` : ".vscodeignore";
+      const text = ctx.texts.get(rel);
+      if (text == null) {
+        problems.push(`${item.rel}: no .vscodeignore beside package.json`);
+        continue;
+      }
+      const lines = text.split("\n").map((line) => line.trim()).filter((line) => line && !line.startsWith("#") && !line.startsWith("!"));
+      const guarded = [item.json.main, item.json.browser, item.json.icon, "README.md", "LICENSE"]
+        .filter((value) => typeof value === "string" && value)
+        .map((value) => value.replace(/^\.\//, ""));
+      for (const line of lines) {
+        if (guarded.some((file) => line === file || line === `/${file}`)) {
+          problems.push(`${rel}: ignores ${line}, which the package needs`);
+        }
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: ".vscodeignore is present and keeps runtime files." };
+  },
+
+  "vscode.listing.metadata": async (ctx) => {
+    const exts = vscodeManifests(ctx);
+    if (exts.length === 0) return noVscode();
+    const problems = [];
+    for (const item of exts) {
+      const { json } = item;
+      if (typeof json.displayName !== "string" || json.displayName.trim().length < 2) {
+        problems.push(`${item.rel}: displayName is missing`);
+      }
+      if (typeof json.description !== "string" || json.description.trim().length < 20) {
+        problems.push(`${item.rel}: description is missing or shorter than a sentence`);
+      }
+      const categories = Array.isArray(json.categories) ? json.categories : [];
+      if (categories.length === 0) problems.push(`${item.rel}: categories is empty`);
+      for (const category of categories) {
+        if (!VSCODE_CATEGORIES.has(category)) problems.push(`${item.rel}: category ${JSON.stringify(category)} is not an allowed value`);
+      }
+      if (Array.isArray(json.keywords) && json.keywords.length > 30) {
+        problems.push(`${item.rel}: ${json.keywords.length} keywords, over the limit of 30`);
+      }
+      if (json.pricing != null && !["Free", "Trial"].includes(json.pricing)) {
+        problems.push(`${item.rel}: pricing must be Free or Trial, got ${JSON.stringify(json.pricing)}`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Display name, description, categories, keywords, and pricing are valid." };
+  },
+
+  "vscode.listing.icon": async (ctx) => {
+    const exts = vscodeManifests(ctx);
+    if (exts.length === 0) return noVscode();
+    const problems = [];
+    for (const item of exts) {
+      const icon = item.json.icon;
+      if (typeof icon !== "string" || !icon) {
+        problems.push(`${item.rel}: icon is missing`);
+        continue;
+      }
+      if (/\.svg$/i.test(icon)) {
+        problems.push(`${item.rel}: icon ${icon} is an SVG, which vsce will not publish`);
+        continue;
+      }
+      if (!/\.png$/i.test(icon)) problems.push(`${item.rel}: icon ${icon} is not a PNG`);
+      const found = existsExact(ctx, item.dir, icon.replace(/^\.\//, ""));
+      if (!found.ok) problems.push(`${item.rel}: ${found.reason}`);
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Icon is a packaged PNG. Confirm it is at least 128x128 pixels." };
+  },
+
+  "vscode.listing.readme": async (ctx) => {
+    const exts = vscodeManifests(ctx);
+    if (exts.length === 0) return noVscode();
+    const problems = [];
+    const imageRe = /!\[[^\]]*\]\(\s*([^)\s]+)|<img\b[^>]*\bsrc\s*=\s*['"]([^'"]+)['"]/gi;
+    for (const item of exts) {
+      const prefix = item.dir ? `${item.dir}/` : "";
+      if (!ctx.texts.has(`${prefix}README.md`)) problems.push(`${item.rel}: README.md is missing at the extension root`);
+      for (const name of ["README.md", "CHANGELOG.md"]) {
+        const text = ctx.texts.get(`${prefix}${name}`);
+        if (text == null) continue;
+        for (const match of text.matchAll(imageRe)) {
+          const url = match[1] || match[2] || "";
+          if (/^http:\/\//i.test(url)) problems.push(`${prefix}${name}: image ${url.slice(0, 80)} is not https`);
+          if (/\.svg(\?|#|$)/i.test(url)) problems.push(`${prefix}${name}: image ${url.slice(0, 80)} is an SVG`);
+        }
+      }
+      for (const badge of Array.isArray(item.json.badges) ? item.json.badges : []) {
+        const url = typeof badge?.url === "string" ? badge.url : "";
+        if (/^http:\/\//i.test(url)) problems.push(`${item.rel}: badge ${url.slice(0, 80)} is not https`);
+        if (/\.svg(\?|#|$)/i.test(url)) problems.push(`${item.rel}: badge ${url.slice(0, 80)} is an SVG`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "README.md is present with https, non-SVG images." };
+  },
+
+  "vscode.listing.repository": async (ctx) => {
+    const exts = vscodeManifests(ctx);
+    if (exts.length === 0) return noVscode();
+    const problems = [];
+    for (const item of exts) {
+      const repo = typeof item.json.repository === "string" ? item.json.repository : item.json.repository?.url;
+      if (typeof repo !== "string" || !/^https:\/\//.test(repo.replace(/^git\+/, ""))) {
+        problems.push(`${item.rel}: repository is not an https URL`);
+      }
+      const prefix = item.dir ? `${item.dir}/` : "";
+      const hasLicenseFile = ctx.files.some((file) => file.rel.startsWith(prefix) && /^LICEN[CS]E(\..+)?$/i.test(file.rel.slice(prefix.length)));
+      if (!hasLicenseFile && typeof item.json.license !== "string") {
+        problems.push(`${item.rel}: no LICENSE file and no license field`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Repository is https and a license is declared." };
+  },
+
+  "vscode.trust.capabilities": async (ctx) => {
+    const exts = vscodeManifests(ctx);
+    if (exts.length === 0) return noVscode();
+    const problems = [];
+    for (const item of exts) {
+      const supported = item.json.capabilities?.untrustedWorkspaces?.supported;
+      if (![true, false, "limited"].includes(supported)) {
+        problems.push(`${item.rel}: capabilities.untrustedWorkspaces.supported is not declared`);
+      }
+    }
+    if (problems.length) return { status: "fail", detail: joinProblems(problems) };
+    return { status: "pass", detail: "Untrusted-workspace support is declared." };
   },
 
   "ship.scan.complete": async (ctx) => {

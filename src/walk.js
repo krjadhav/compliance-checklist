@@ -26,7 +26,7 @@ const TEXT_EXT = new Set([
   ".java", ".gradle", ".entitlements", ".storyboard", ".strings", ".txt",
   ".vue", ".svelte", ".dart", ".yaml", ".yml", ".properties", ".pro", ".xcprivacy",
   ".pbxproj", ".xcconfig", ".sh", ".zsh", ".bash",
-  ".appxmanifest", ".wapproj", ".csproj",
+  ".appxmanifest", ".wapproj", ".csproj", ".md",
 ]);
 
 const MAX_FILES = 8000;
@@ -58,7 +58,7 @@ export async function loadProject(root) {
     }
     for (const ent of entries) {
       if (ent.isSymbolicLink()) continue;
-      if (ent.name.startsWith(".") && ent.name !== ".well-known") continue;
+      if (ent.name.startsWith(".") && ent.name !== ".well-known" && ent.name !== ".vscodeignore") continue;
       if (SKIP_DIRS.has(ent.name)) continue;
       addChild(rel, ent.name);
       const childRel = rel ? `${rel}/${ent.name}` : ent.name;
@@ -84,7 +84,7 @@ export async function loadProject(root) {
   const texts = new Map();
   for (const file of files) {
     const ext = path.extname(file.name).toLowerCase();
-    const named = file.name === "AndroidManifest.xml" || file.name === "Podfile";
+    const named = file.name === "AndroidManifest.xml" || file.name === "Podfile" || file.name === ".vscodeignore";
     if (!TEXT_EXT.has(ext) && !named) continue;
     let buf;
     try {

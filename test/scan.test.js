@@ -300,3 +300,21 @@ test("microsoft package identity, version, assets, and restricted capabilities",
   assert.equal(status(good, "ms.package.assets"), "pass");
   assert.equal(status(good, "ms.capabilities.restricted"), "pass");
 });
+
+test("vscode manifest, listing, and packaging checks", async () => {
+  const bad = await scan(fixture("vscode-bad"));
+  assert.deepEqual(bad.stores, ["vscode"]);
+  for (const id of [
+    "vscode.manifest.required", "vscode.manifest.entry", "vscode.api.proposed",
+    "vscode.package.vscodeignore", "vscode.listing.metadata", "vscode.listing.icon",
+    "vscode.listing.readme", "vscode.listing.repository", "vscode.trust.capabilities",
+  ]) assert.equal(status(bad, id), "fail", id);
+
+  const good = await scan(fixture("vscode-good"));
+  assert.deepEqual(good.stores, ["vscode"]);
+  for (const id of [
+    "vscode.manifest.required", "vscode.manifest.entry", "vscode.api.proposed",
+    "vscode.package.vscodeignore", "vscode.listing.metadata", "vscode.listing.icon",
+    "vscode.listing.readme", "vscode.listing.repository", "vscode.trust.capabilities",
+  ]) assert.equal(status(good, id), "pass", id);
+});
