@@ -59,6 +59,7 @@ export function detectStores(ctx) {
     }
     if (/(^|\/)Package\.appxmanifest$/i.test(rel) || rel.endsWith(".wapproj")) stores.add("microsoft");
     if (rel.endsWith("AppxManifest.xml") && text.includes("schemas.microsoft.com/appx/manifest")) stores.add("microsoft");
+    if (rel.endsWith(".php") && /^\s*\*?\s*Plugin Name\s*:/m.test(text)) stores.add("wordpress");
   }
   return [...stores].sort();
 }
