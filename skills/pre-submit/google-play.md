@@ -17,6 +17,9 @@ The scanner JSON has the steps for each id. Handle each item with the status rul
 ## Permissions
 
 - `play.permissions.restricted` blocker, auto, overridable. Restricted permissions have an allowed core use
+- `play.permissions.contacts-picker` blocker, auto, overridable. Contacts access uses the Contact Picker unless broad access is core
+- `play.permissions.location-scope` blocker, auto, overridable. Precise location is the minimum scope, declared where kept
+- `play.permissions.call-log-verification` blocker, auto, overridable. READ_CALL_LOG is not used for phone-call account verification
 - `play.data.safety` blocker, human. The Data safety form matches runtime behavior
 - `play.privacy.policy` blocker, agent. The privacy policy URL loads and matches the app
 - `play.ads.id` blocker, agent. Advertising ID use is declared
