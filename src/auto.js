@@ -166,6 +166,15 @@ function joinProblems(problems) {
   return problems.slice(0, 12).join("\n");
 }
 
+function manifestPermission(ctx, name) {
+  const problems = [];
+  for (const [rel, text] of ctx.texts) {
+    if (!rel.endsWith("AndroidManifest.xml") || debugPath(rel)) continue;
+    if (text.includes(name)) problems.push(`${rel}: ${name}`);
+  }
+  return problems;
+}
+
 function noManifest() {
   return { status: "fail", detail: "No manifest.json with a numeric manifest_version." };
 }
@@ -685,6 +694,24 @@ export const autoChecks = {
     }
     if (problems.length) return { status: "fail", detail: joinProblems(problems) };
     return { status: "pass", detail: "No restricted permission found in the main manifest." };
+  },
+
+  "play.permissions.contacts-picker": async (ctx) => {
+    const problems = manifestPermission(ctx, "android.permission.READ_CONTACTS");
+    if (problems.length) return { status: "fail", detail: `${joinProblems(problems)}: use the Android Contact Picker unless broad contacts access is core (from 27 January 2027), or attest the core need and declaration.` };
+    return { status: "pass", detail: "READ_CONTACTS is not declared." };
+  },
+
+  "play.permissions.location-scope": async (ctx) => {
+    const problems = manifestPermission(ctx, "android.permission.ACCESS_FINE_LOCATION");
+    if (problems.length) return { status: "fail", detail: `${joinProblems(problems)}: precise location needs minimum-scope justification and a Play Console declaration from 27 January 2027, or attest it.` };
+    return { status: "pass", detail: "ACCESS_FINE_LOCATION is not declared." };
+  },
+
+  "play.permissions.call-log-verification": async (ctx) => {
+    const problems = manifestPermission(ctx, "android.permission.READ_CALL_LOG");
+    if (problems.length) return { status: "fail", detail: `${joinProblems(problems)}: phone-call account verification stops being a permitted READ_CALL_LOG use on 27 January 2027; attest a permitted use or remove it.` };
+    return { status: "pass", detail: "READ_CALL_LOG is not declared." };
   },
 
   "play.billing.library": async (ctx) => {
