@@ -13,7 +13,11 @@ A clear result means this checklist is done. The store can still reject the subm
 | Chrome Web Store | `checking-chrome-web-store` | [checking-chrome-web-store.zip](https://github.com/krjadhav/compliance-checklist/releases/download/v0.4.1/checking-chrome-web-store.zip) |
 | Firefox Add-ons | `checking-firefox-add-ons` | [checking-firefox-add-ons.zip](https://github.com/krjadhav/compliance-checklist/releases/download/v0.4.1/checking-firefox-add-ons.zip) |
 | Samsung Galaxy Store | `checking-samsung-galaxy-store` | [checking-samsung-galaxy-store.zip](https://github.com/krjadhav/compliance-checklist/releases/download/v0.4.1/checking-samsung-galaxy-store.zip) |
-| All five | `pre-submit` | [pre-submit.zip](https://github.com/krjadhav/compliance-checklist/releases/download/v0.4.1/pre-submit.zip) |
+| macOS notarization | `checking-macos-notarization` | [checking-macos-notarization.zip](https://github.com/krjadhav/compliance-checklist/releases/download/v0.4.1/checking-macos-notarization.zip) |
+| Amazon Appstore | `checking-amazon-appstore` | [checking-amazon-appstore.zip](https://github.com/krjadhav/compliance-checklist/releases/download/v0.4.1/checking-amazon-appstore.zip) |
+| Microsoft Store | `checking-microsoft-store` | [checking-microsoft-store.zip](https://github.com/krjadhav/compliance-checklist/releases/download/v0.4.1/checking-microsoft-store.zip) |
+| VS Code Marketplace | `checking-vscode-marketplace` | Next release |
+| All platforms | `pre-submit` | [pre-submit.zip](https://github.com/krjadhav/compliance-checklist/releases/download/v0.4.1/pre-submit.zip) |
 
 Build the same zips from a clone:
 
@@ -119,7 +123,7 @@ From a clone of this repository:
 node bin/pre-submit.mjs /path/to/app --store apple --json
 ```
 
-Use `--store google`, `--store chrome`, `--store firefox`, or `--store samsung` for the other skills. `pre-submit` can omit `--store` and scan every project it recognizes in the folder. A manifest with `browser_specific_settings.gecko` is detected as Firefox. Pass `--store chrome` when that same package is the Chrome upload. An Android project is detected as Google Play; Galaxy Store is detected only from Samsung IAP or Galaxy Store tooling markers, so pass `--store samsung` for a Galaxy Store upload.
+Use `--store google`, `--store chrome`, `--store firefox`, `--store samsung`, `--store macos`, `--store amazon`, `--store microsoft`, or `--store vscode` for the other skills. The macOS skill covers Developer ID signing, Hardened Runtime, and notarization for direct distribution outside the Mac App Store; it is not App Review. `pre-submit` can omit `--store` and scan every project it recognizes in the folder. A manifest with `browser_specific_settings.gecko` is detected as Firefox. Pass `--store chrome` when that same package is the Chrome upload. An Android project is detected as Google Play; Galaxy Store is detected only from Samsung IAP or Galaxy Store tooling markers, and the Amazon Appstore only from Amazon Appstore SDK markers, so pass `--store samsung` or `--store amazon` for those uploads. A `Package.appxmanifest` is detected as Microsoft Store; pass `--store microsoft` for an EXE/MSI submission with no package manifest. A `package.json` with `engines.vscode` is detected as a VS Code extension.
 
 | Exit | Verdict | What happens |
 | --- | --- | --- |
