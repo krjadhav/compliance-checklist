@@ -148,6 +148,9 @@ const GROUP = {
   "shopify.privacy.policy": "Privacy",
   "shopify.privacy.protected-data": "Privacy",
   "shopify.billing.shopify": "Listing",
+  "shopify.security.expiring-tokens": "Security",
+  "shopify.security.ip-allowlist": "Security",
+  "shopify.security.network-access": "Security",
   "shopify.review.ready": "Review",
   "ship.scan.complete": "Scan",
   "ship.secrets.clear": "Scan",
@@ -165,7 +168,7 @@ const ORDER = {
   samsung: ["Release", "Permissions", "Privacy", "Listing"],
   macos: ["Signing", "Notarization", "Distribution"],
   amazon: ["Release", "Compatibility", "Privacy", "Listing"],
-  shopify: ["Config", "Privacy", "Listing", "Review"],
+  shopify: ["Config", "Security", "Privacy", "Listing", "Review"],
   ship: ["Scan", "Audience"],
 };
 

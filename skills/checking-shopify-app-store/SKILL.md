@@ -67,6 +67,12 @@ The scanner JSON has the steps for each id. Handle each item with the status rul
 - `shopify.install.oauth` blocker, agent. Install starts on Shopify and authenticates immediately
 - `shopify.embedded.session` blocker, agent. The embedded app works without third-party cookies
 
+## Security
+
+- `shopify.security.expiring-tokens` blocker, agent. Offline Admin API access uses expiring tokens
+- `shopify.security.ip-allowlist` blocker, agent. Admin API access is restricted to your servers by IP allowlist
+- `shopify.security.network-access` blocker, agent. Storefront network access is declared in app config
+
 ## Privacy
 
 - `shopify.webhooks.compliance` blocker, auto, overridable. All three mandatory compliance webhooks are subscribed
