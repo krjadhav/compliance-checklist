@@ -22,6 +22,16 @@ export const platforms = [
     look: "Read manifest.json, including browser_specific_settings.gecko, and the notes for reviewers.",
   },
   {
+    file: "microsoft-store.md",
+    skill: "checking-microsoft-store",
+    store: "microsoft",
+    flag: "microsoft",
+    title: "Microsoft Store",
+    description: "Checks a Windows app against Microsoft Store policies before submission. Use when the user is about to submit, publish, or upload to the Microsoft Store or Partner Center, or asks for a Windows app or MSIX compliance check.",
+    refuse: "Do not submit the product for certification in Partner Center while the verdict is BLOCKED.",
+    look: "Read Package.appxmanifest, its declared capabilities and logo assets, and the Partner Center listing, age ratings, and notes for certification.",
+  },
+  {
     file: "app-store.md",
     skill: "checking-app-store",
     store: "apple",
@@ -51,9 +61,32 @@ export const platforms = [
     refuse: "Do not submit the app in Seller Portal or run a Galaxy Store publish action while the verdict is BLOCKED.",
     look: "Read the release manifest, the Gradle build files, native libraries, and the Seller Portal Data Safety and Review tabs.",
   },
+
+  {
+    file: "macos-notarization.md",
+    skill: "checking-macos-notarization",
+    store: "macos",
+    flag: "macos",
+    title: "macOS notarization",
+    description: "Checks a macOS app for Developer ID signing, Hardened Runtime, and notarization before direct distribution outside the Mac App Store. Use when the user is about to notarize, staple, or ship a Mac app, disk image, or installer package, or asks for a Gatekeeper or notarization compliance check.",
+    refuse: "Do not run notarytool submit, stapler staple, or publish the download while the verdict is BLOCKED.",
+    look: "Read the entitlements files, Info.plist, the Xcode project signing settings, and the release script or CI config that signs and notarizes.",
+  },
+
+  {
+    file: "amazon-appstore.md",
+    skill: "checking-amazon-appstore",
+    store: "amazon",
+    flag: "amazon",
+    title: "Amazon Appstore",
+    description: "Checks an Android app against Amazon Appstore rules before upload. Use when the user is about to submit, publish, or upload to the Amazon Appstore or the Amazon Developer Console, or asks for an Amazon Appstore or Fire OS compliance check.",
+    refuse: "Do not submit the app in the Amazon Developer Console while the verdict is BLOCKED.",
+    look: "Read the release manifest, the Gradle build files, native libraries, and the Developer Console privacy, content rating, and supported-device sections.",
+  },
+
 ];
 
-const UMBRELLA_DESCRIPTION = "Checks an iOS app, an Android app, a Chrome extension, or a Firefox add-on before store upload. Use when the user is about to submit, ship, publish, or upload to the App Store, Google Play, the Chrome Web Store, Firefox Add-ons, or the Samsung Galaxy Store, or asks for a compliance check or pre-submit scan.";
+const UMBRELLA_DESCRIPTION = "Checks an iOS app, an Android app, a Windows app, a macOS app, a Chrome extension, or a Firefox add-on before store upload or direct distribution. Use when the user is about to submit, ship, publish, or upload to the App Store, Google Play, the Chrome Web Store, Firefox Add-ons, the Samsung Galaxy Store, the Amazon Appstore, or the Microsoft Store, notarize a Mac app, or asks for a compliance check or pre-submit scan.";
 
 function command(layout) {
   return layout === "pack" ? "node scripts/pre-submit.mjs" : "node bin/pre-submit.mjs";
@@ -153,7 +186,7 @@ ${links}
 
 Finish one platform before you start the next. Omit \`--store\` when the folder contains more than one kind of project and you want every detected store.
 
-A manifest with \`browser_specific_settings.gecko\` is detected as Firefox. Pass \`--store chrome\` when that package is the one you will upload to the Chrome Web Store.\n\nAn Android project is detected as Google Play. Galaxy Store is detected only from Samsung IAP or Galaxy Store tooling markers, so pass \`--store samsung\` for a Galaxy Store upload.
+A manifest with \`browser_specific_settings.gecko\` is detected as Firefox. Pass \`--store chrome\` when that package is the one you will upload to the Chrome Web Store.\n\nAn Android project is detected as Google Play. Galaxy Store is detected only from Samsung IAP or Galaxy Store tooling markers, and the Amazon Appstore only from Amazon Appstore SDK markers, so pass \`--store samsung\` or \`--store amazon\` for those uploads. A \`Package.appxmanifest\` is detected as Microsoft Store; pass \`--store microsoft\` for an EXE/MSI submission with no package manifest.
 
 ${renderLoop(null, layout)}
 `;
