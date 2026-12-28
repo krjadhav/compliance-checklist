@@ -67,6 +67,14 @@ The scanner JSON has the steps for each id. Handle each item with the status rul
 - `apple.privacy.labels` blocker, human. App Privacy details match the release
 - `apple.tracking.att` blocker, agent. Tracking waits for the tracking permission
 - `apple.privacy.ai-sharing` blocker, agent. Sharing data with third-party AI needs explicit permission
+- `apple.privacy.collect-definition` blocker, agent. The label inventory uses Apple's collect definition
+- `apple.privacy.data-types-purposes` blocker, agent. Each data type has its purposes and linkage answered
+- `apple.privacy.third-party-sdks` blocker, agent. Third-party SDK data is on the label, even if you do not use it
+- `apple.privacy.tracking-label` blocker, agent. Data Used to Track You matches the tracking definition
+- `apple.privacy.manifest-consistency` blocker, auto, overridable. PrivacyInfo.xcprivacy tracking and data entries are consistent
+- `apple.privacy.report-reconciliation` blocker, agent. The label is reconciled with the Xcode privacy report
+- `apple.privacy.webview-ip` warning, agent. Web-view, IP, and free-form data are declared by type
+- `apple.privacy.deletion-label` blocker, agent. Deletion, privacy choices, and the label describe the same data
 
 ## Review
 
