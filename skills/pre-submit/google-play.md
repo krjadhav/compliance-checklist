@@ -41,6 +41,12 @@ The scanner JSON has the steps for each id. Handle each item with the status rul
 - `play.testing.closed` blocker, human. A new personal account has finished closed testing
 - `play.account.ready` blocker, human. The Play account can ship this app
 
+## Quality
+
+- `play.quality.memory-usage` blocker, agent. Memory usage stays under the Play p90 thresholds
+- `play.quality.bitmap-memory` blocker, agent. Bitmap memory is released outside the foreground
+- `play.quality.dex-optimisation` blocker, auto, overridable. Large DEX code meets the 25% optimisation coverage floor
+
 ## Scan
 
 - `ship.scan.complete` blocker, auto. The scan read the project
