@@ -789,6 +789,21 @@ export const autoChecks = {
     return { status: "pass", detail: "No sensitive permission signal in the main manifest." };
   },
 
+  "play.quality.dex-optimisation": async (ctx) => {
+    for (const [rel, text] of ctx.texts) {
+      if (debugPath(rel) || !/\.gradle|\.kts$/.test(rel)) continue;
+      const release = text.match(/release\s*\{([\s\S]{0,600}?)\n\s*\}/);
+      const scope = release ? release[1] : text;
+      if (/(?:isMinifyEnabled|minifyEnabled)\s*=?\s*true/.test(scope)) {
+        return { status: "pass", detail: `${rel}: release minification is enabled. Confirm the 25% optimisation, shrinking, and obfuscation coverage in the App bundle explorer.` };
+      }
+    }
+    return {
+      status: "fail",
+      detail: "No release minifyEnabled/isMinifyEnabled true found. From 15 February 2027 apps with >10 MB DEX (games >50 MB) need at least 25% optimisation, shrinking, and obfuscation coverage; attest pass only if DEX is at or under the threshold or another shrinker meets the percentages in the App bundle explorer.",
+    };
+  },
+
   "samsung.target.api": async (ctx) => {
     const targets = [];
     const mins = [];

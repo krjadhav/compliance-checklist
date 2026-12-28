@@ -138,6 +138,7 @@ test("play target API, debuggable release, billing, and abi", async () => {
   assert.equal(status(bad, "play.permissions.call-log-verification"), "fail");
   assert.equal(status(bad, "play.billing.library"), "fail");
   assert.equal(status(bad, "play.backup.sensitive"), "fail");
+  assert.equal(status(bad, "play.quality.dex-optimisation"), "fail");
   assert.equal(status(bad, "play.data.encryption-transit"), "fail");
   assert.match(bad.items.find((item) => item.id === "play.data.encryption-transit").detail, /usesCleartextTraffic/);
   assert.equal(status(bad, "play.data.permission-signals"), "fail");
@@ -153,6 +154,7 @@ test("play target API, debuggable release, billing, and abi", async () => {
   assert.equal(status(good, "play.permissions.call-log-verification"), "pass");
   assert.equal(status(good, "play.billing.library"), "pass");
   assert.equal(status(good, "play.backup.sensitive"), "pass");
+  assert.equal(status(good, "play.quality.dex-optimisation"), "pass");
   assert.equal(status(good, "play.data.encryption-transit"), "pass");
   assert.equal(status(good, "play.data.permission-signals"), "pass");
 });
