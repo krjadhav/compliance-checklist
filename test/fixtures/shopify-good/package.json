@@ -1,0 +1,5 @@
+{
+  "name": "receipt-helper",
+  "private": true,
+  "dependencies": { "@shopify/shopify-app-remix": "^3.0.0" }
+}
