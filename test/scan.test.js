@@ -133,6 +133,9 @@ test("play target API, debuggable release, billing, and abi", async () => {
   assert.equal(status(bad, "play.release.debuggable"), "fail");
   assert.equal(status(bad, "play.abi.64bit"), "fail");
   assert.equal(status(bad, "play.permissions.restricted"), "fail");
+  assert.equal(status(bad, "play.permissions.contacts-picker"), "fail");
+  assert.equal(status(bad, "play.permissions.location-scope"), "fail");
+  assert.equal(status(bad, "play.permissions.call-log-verification"), "fail");
   assert.equal(status(bad, "play.billing.library"), "fail");
   assert.equal(status(bad, "play.backup.sensitive"), "fail");
   assert.equal(status(bad, "play.data.encryption-transit"), "fail");
@@ -145,6 +148,9 @@ test("play target API, debuggable release, billing, and abi", async () => {
   assert.equal(status(good, "play.release.debuggable"), "pass");
   assert.equal(status(good, "play.abi.64bit"), "pass");
   assert.equal(status(good, "play.permissions.restricted"), "pass");
+  assert.equal(status(good, "play.permissions.contacts-picker"), "pass");
+  assert.equal(status(good, "play.permissions.location-scope"), "pass");
+  assert.equal(status(good, "play.permissions.call-log-verification"), "pass");
   assert.equal(status(good, "play.billing.library"), "pass");
   assert.equal(status(good, "play.backup.sensitive"), "pass");
   assert.equal(status(good, "play.data.encryption-transit"), "pass");
@@ -299,6 +305,25 @@ test("microsoft package identity, version, assets, and restricted capabilities",
   assert.equal(status(good, "ms.package.version"), "pass");
   assert.equal(status(good, "ms.package.assets"), "pass");
   assert.equal(status(good, "ms.capabilities.restricted"), "pass");
+});
+
+test("shopify config, compliance webhooks, scopes, and GraphQL-only API", async () => {
+  const bad = await scan(fixture("shopify-bad"));
+  assert.deepEqual(bad.stores, ["shopify"]);
+  assert.equal(status(bad, "shopify.config.app-url"), "fail");
+  assert.equal(status(bad, "shopify.webhooks.compliance"), "fail");
+  assert.match(bad.items.find((item) => item.id === "shopify.webhooks.compliance").detail, /customers\/data_request/);
+  assert.equal(status(bad, "shopify.webhooks.uri"), "fail");
+  assert.equal(status(bad, "shopify.scopes.sensitive"), "fail");
+  assert.equal(status(bad, "shopify.api.graphql-only"), "fail");
+
+  const good = await scan(fixture("shopify-good"));
+  assert.deepEqual(good.stores, ["shopify"]);
+  assert.equal(status(good, "shopify.config.app-url"), "pass");
+  assert.equal(status(good, "shopify.webhooks.compliance"), "pass");
+  assert.equal(status(good, "shopify.webhooks.uri"), "pass");
+  assert.equal(status(good, "shopify.scopes.sensitive"), "pass");
+  assert.equal(status(good, "shopify.api.graphql-only"), "pass");
 });
 
 test("safari manifest, host access, background, and native messaging", async () => {
