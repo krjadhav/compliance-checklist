@@ -29,7 +29,7 @@ Run this from the repository root. Node 20 or newer is required.
 node bin/pre-submit.mjs <project> --store google --json
 ```
 
-`<project>` is the folder that holds the Xcode project, the Android app, the extension, or the VS Code extension package.json.
+`<project>` is the folder that holds the Xcode project, the Android app, the extension, the Shopify app, or the VS Code extension package.json.
 
 - Exit 0 and `"verdict": "CLEAR"` means this checklist is done. The store can still reject the submission. Show the warnings, then upload only if the user still wants to.
 - Exit 1 and `"verdict": "BLOCKED"` means do not upload.
@@ -69,6 +69,9 @@ The scanner JSON has the steps for each id. Handle each item with the status rul
 ## Permissions
 
 - `play.permissions.restricted` blocker, auto, overridable. Restricted permissions have an allowed core use
+- `play.permissions.contacts-picker` blocker, auto, overridable. Contacts access uses the Contact Picker unless broad access is core
+- `play.permissions.location-scope` blocker, auto, overridable. Precise location is the minimum scope, declared where kept
+- `play.permissions.call-log-verification` blocker, auto, overridable. READ_CALL_LOG is not used for phone-call account verification
 - `play.data.safety` blocker, human. The Data safety form matches runtime behavior
 - `play.privacy.policy` blocker, agent. The privacy policy URL loads and matches the app
 - `play.ads.id` blocker, agent. Advertising ID use is declared

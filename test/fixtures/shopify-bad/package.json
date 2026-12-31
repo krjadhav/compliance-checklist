@@ -1,0 +1,5 @@
+{
+  "name": "broken-helper",
+  "private": true,
+  "dependencies": { "@shopify/cli": "^3.0.0" }
+}
