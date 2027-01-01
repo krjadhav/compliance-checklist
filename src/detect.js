@@ -67,6 +67,10 @@ export function detectStores(ctx) {
       }
     }
     if (rel.endsWith("AppxManifest.xml") && text.includes("schemas.microsoft.com/appx/manifest")) stores.add("microsoft");
+    if (path.posix.basename(rel) === "package.json") {
+      const json = parseJson(text);
+      if (typeof json?.engines?.vscode === "string") stores.add("vscode");
+    }
   }
   return [...stores].sort();
 }
