@@ -85,6 +85,16 @@ export const platforms = [
   },
 
   {
+    file: "vscode-marketplace.md",
+    skill: "checking-vscode-marketplace",
+    store: "vscode",
+    flag: "vscode",
+    title: "VS Code Marketplace",
+    description: "Checks a VS Code extension against VS Code Marketplace publishing rules before upload. Use when the user is about to publish, package, or upload an extension to the VS Code Marketplace, or asks for a VS Code extension compliance check.",
+    refuse: "Do not run vsce publish or upload a VSIX to the Marketplace while the verdict is BLOCKED.",
+    look: "Read package.json (publisher, engines.vscode, categories, icon, repository), README.md, LICENSE, and .vscodeignore.",
+  },
+  {
     file: "shopify-app-store.md",
     skill: "checking-shopify-app-store",
     store: "shopify",
@@ -106,7 +116,7 @@ export const platforms = [
   },
 ];
 
-const UMBRELLA_DESCRIPTION = "Checks an iOS app, an Android app, a Windows app, a macOS app, a Chrome extension, a Firefox add-on, a Shopify app, or a Safari web extension before store upload or direct distribution. Use when the user is about to submit, ship, publish, or upload to the App Store, Google Play, the Chrome Web Store, Firefox Add-ons, the Samsung Galaxy Store, the Amazon Appstore, the Microsoft Store, or the Shopify App Store, ship a Safari web extension, notarize a Mac app, or asks for a compliance check or pre-submit scan.";
+const UMBRELLA_DESCRIPTION = "Checks an iOS app, an Android app, a Windows app, a macOS app, a Chrome extension, a Firefox add-on, a Shopify app, a VS Code extension, or a Safari web extension before store upload or direct distribution. Use when the user is about to submit, ship, publish, or upload to the App Store, Google Play, the Chrome Web Store, Firefox Add-ons, the Samsung Galaxy Store, the Amazon Appstore, the Microsoft Store, the Shopify App Store, or the VS Code Marketplace, ship a Safari web extension, notarize a Mac app, or asks for a compliance check or pre-submit scan.";
 
 function command(layout) {
   return layout === "pack" ? "node scripts/pre-submit.mjs" : "node bin/pre-submit.mjs";
@@ -137,7 +147,7 @@ Run this from ${where(layout)}. Node 20 or newer is required.
 ${bin} <project>${storeFlag} --json
 \`\`\`
 
-\`<project>\` is the folder that holds the Xcode project, the Android app, the extension, or the Shopify app.
+\`<project>\` is the folder that holds the Xcode project, the Android app, the extension, the Shopify app, or the VS Code extension package.json.
 
 - Exit 0 and \`"verdict": "CLEAR"\` means this checklist is done. The store can still reject the submission. Show the warnings, then upload only if the user still wants to.
 - Exit 1 and \`"verdict": "BLOCKED"\` means do not upload.
@@ -206,7 +216,7 @@ ${links}
 
 Finish one platform before you start the next. Omit \`--store\` when the folder contains more than one kind of project and you want every detected store.
 
-A manifest with \`browser_specific_settings.gecko\` is detected as Firefox, and one with \`browser_specific_settings.safari\` (or a \`SafariWebExtensionHandler\`) as Safari. Pass \`--store chrome\` when that package is the one you will upload to the Chrome Web Store. A \`shopify.app.toml\` is detected as a Shopify app.\n\nAn Android project is detected as Google Play. Galaxy Store is detected only from Samsung IAP or Galaxy Store tooling markers, and the Amazon Appstore only from Amazon Appstore SDK markers, so pass \`--store samsung\` or \`--store amazon\` for those uploads. A \`Package.appxmanifest\` is detected as Microsoft Store; pass \`--store microsoft\` for an EXE/MSI submission with no package manifest. A Safari extension ships inside a containing app, so run the App Store skill on that app too: the safari checks cover the extension, not the whole listing.
+A manifest with \`browser_specific_settings.gecko\` is detected as Firefox, and one with \`browser_specific_settings.safari\` (or a \`SafariWebExtensionHandler\`) as Safari. Pass \`--store chrome\` when that package is the one you will upload to the Chrome Web Store. A \`shopify.app.toml\` is detected as a Shopify app.\n\nAn Android project is detected as Google Play. Galaxy Store is detected only from Samsung IAP or Galaxy Store tooling markers, and the Amazon Appstore only from Amazon Appstore SDK markers, so pass \`--store samsung\` or \`--store amazon\` for those uploads. A \`Package.appxmanifest\` is detected as Microsoft Store; pass \`--store microsoft\` for an EXE/MSI submission with no package manifest. A package.json with \`engines.vscode\` is detected as a VS Code extension. A Safari extension ships inside a containing app, so run the App Store skill on that app too: the safari checks cover the extension, not the whole listing.
 
 ${renderLoop(null, layout)}
 `;
